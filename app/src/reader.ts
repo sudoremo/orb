@@ -25,7 +25,7 @@ import { conversationAttachments, drawConversation, focusedBody, isConversationR
 import { applyReaderPresence, cursorRow, markTerms } from "./list";
 import { AttachmentMeta, InlineImage, MessageDetail, ViewMode, MessageHeader, SenderCheck } from "./model";
 import { checkedHref, isTrackingPixel, linkSuspicion, openSuspiciousLink } from "./safety";
-import { highlightMarks, taskSectionActive, iconExists } from "./sidebar";
+import { highlightMarks, messageTagMarks, taskSectionActive, iconExists } from "./sidebar";
 import { el, openPanel, state } from "./state";
 import { focusTaskEditor } from "./taskedit";
 import { focusStepEditor, redrawKeepingStepField } from "./stepsui";
@@ -333,7 +333,9 @@ function messageHeader(d: MessageDetail, toggle: string, terms: string[]): strin
   return `<header class="hdrs">
       ${toggle}
       <h1 class="h-subj" data-k="Subject">${subjectIconsHtml(d.subject_icons, iconExists)}${markTerms(escape(d.subject || "(no subject)"), terms)}${
-        d.highlights?.length ? `<span class="hl-marks">${highlightMarks(d.highlights)}</span>` : ""
+        d.highlights?.length || d.tags?.length
+          ? `<span class="hl-marks">${highlightMarks(d.highlights ?? [])}${messageTagMarks(d)}</span>`
+          : ""
       }</h1>
       ${fromLine(d.from_display, terms)}
       ${keyValue("hdr h-date", "Date", `<span title="${escape(d.date ?? "")}">${escape(readerDate(d.date))}</span>`)}

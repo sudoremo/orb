@@ -101,6 +101,19 @@ impl Store {
         self.rules_matching_message(&self.config().highlights, message_id)
     }
 
+    /// The tags of one message ([`crate::message_tags`]): those its highlight
+    /// rules give it, then those put on it by hand.
+    pub fn message_tags(&self, message_id: i64) -> Result<Vec<String>> {
+        let rules = self.highlights_for_message(message_id)?;
+        let mut tags = self.config().highlights.tags_of(&rules);
+        if let Some(message) = self.reader()?.get_message_by_id(message_id)? {
+            for tag in crate::message_tags::names(&message.flags) {
+                crate::message_tags::add(&mut tags, &tag);
+            }
+        }
+        Ok(tags)
+    }
+
     /// The first `load_remote_images` rule one message matches, if any.
     pub fn remote_images_rule_for_message(&self, message_id: i64) -> Result<Option<String>> {
         let config = self.config();

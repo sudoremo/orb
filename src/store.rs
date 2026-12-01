@@ -4782,6 +4782,76 @@ impl Store {
             .await
     }
 
+    /// Put a tag on messages or take it off ([`crate::message_tags`]), locally
+    /// at once and queued for the server, as a flag is. Returns the UIDs whose
+    /// state changed.
+    pub async fn queue_tag(
+        &self,
+        account: &str,
+        folder: &str,
+        uids: &[u32],
+        tag: &str,
+        add: bool,
+    ) -> Result<Vec<u32>> {
+        let keyword = crate::message_tags::keyword(tag)
+            .ok_or_else(|| Error::InvalidInput("a tag needs a name".to_string()))?;
+        // A tag is its name whatever the case, and a keyword is its bytes: the
+        // messages are asked which keywords carry this tag, so that `work` is
+        // not put beside `Work` and takes `Work` off.
+        let carried: Vec<(u32, Vec<String>)> = {
+            let db = self.reader()?;
+            match db.get_folder_by_name(account, folder)?.and_then(|f| f.id) {
+                Some(folder_id) => db.flags_of(folder_id, uids)?,
+                None => Vec::new(),
+            }
+        };
+        let carrying = |flags: &[String]| -> Vec<String> {
+            flags
+                .iter()
+                .filter(|flag| {
+                    crate::message_tags::name_of(flag)
+                        .is_some_and(|name| crate::message_tags::same(&name, tag))
+                })
+                .cloned()
+                .collect()
+        };
+        if add {
+            let without: Vec<u32> = uids
+                .iter()
+                .copied()
+                .filter(|uid| {
+                    carried
+                        .iter()
+                        .find(|(have, _)| have == uid)
+                        .is_none_or(|(_, flags)| carrying(flags).is_empty())
+                })
+                .collect();
+            return self
+                .queue_flag(account, folder, &without, &keyword, true)
+                .await;
+        }
+        let mut keywords: Vec<String> = Vec::new();
+        for (_, flags) in &carried {
+            for flag in carrying(flags) {
+                if !keywords.contains(&flag) {
+                    keywords.push(flag);
+                }
+            }
+        }
+        let mut changed: Vec<u32> = Vec::new();
+        for keyword in keywords {
+            for uid in self
+                .queue_flag(account, folder, uids, &keyword, false)
+                .await?
+            {
+                if !changed.contains(&uid) {
+                    changed.push(uid);
+                }
+            }
+        }
+        Ok(changed)
+    }
+
     /// Flag or unflag messages: locally at once, on the server as soon as it
     /// can be reached.
     pub async fn set_flag_status(

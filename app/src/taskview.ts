@@ -3,7 +3,7 @@ import { isConversationRow } from "./conversation";
 import { leaveChat } from "./chat";
 import { loadTodayReading } from "./reading";
 import { emitTo } from "@tauri-apps/api/event";
-import { TaskSummary, TaskDetail, TaskListView, TaskViewName, MessageTaskCount, LinkedMessage, describeTasks, distinctTasks, doneForTodayNote, groupByTag, isDueNow, isPaged } from "./tasklist";
+import { TaskSummary, TaskDetail, TaskListView, TaskTagInfo, TaskViewName, MessageTaskCount, LinkedMessage, describeTasks, distinctTasks, doneForTodayNote, formatCivilDate, groupByTag, isDueNow, isPaged } from "./tasklist";
 import { localToday } from "./dates";
 import { runTask } from "./tasks";
 import { PREVIEW_DEBOUNCE, clamp, previewCursor, scrollCursorIntoView, scrollTaskCursorIntoView } from "./actions";
@@ -20,11 +20,13 @@ import { removeSetting, readSetting, writeSetting } from "./splitters";
 import { renderSteady } from "./statusline";
 import { renderToolbar } from "./toolbar";
 import { applyFilter, clearFilter, dropFilter, filterTasks, setFilter } from "./filter";
-import { hasMailHalf, inTaskView, renderFolders, selectableFolders, tagFilter, taskEntryIndex, taskSectionActive } from "./sidebar";
+import { hasMailHalf, inTaskView, messageTags, renderFolders, selectableFolders, tagFilter, taskEntryIndex, taskSectionActive } from "./sidebar";
 import { DAY_WATCH_MS, FETCH_DEBOUNCE, ITEM, WINDOW, el, state, todayHasMail } from "./state";
 import { openItemWindow, reloadItemTask } from "./itemwindow";
 import { targetMessages } from "./targets";
-import { beginTaskEdit, pickDate } from "./taskedit";
+import { beginTaskEdit } from "./taskedit";
+import { openTaskCard } from "./taskcard";
+import type { DateSuggestion } from "./datepicker";
 import { firstSection, todayKeeps } from "./today";
 import { TodayLayout, layoutBeforeMixed, storeTodayLayout, todayLayout, todayMixed } from "./layout";
 import { placeTimeline } from "./mixed";
@@ -782,11 +784,11 @@ export async function openLinkedMessage(task: number, messageId: string): Promis
  * postponed to today so it is in Today.
  *
  * The mail stays on screen and the status line says what was made, so a key
- * can make the task and file the message in one go. With `edit`, a single
- * message's task is opened for editing instead. With `ask`, the date is asked
- * for first, a postpone date or, switched to in the picker, a due date;
- * dismissing the picker makes nothing, and stops a chain before it files the
- * message.
+ * can make the task and file the message in one go. The task has the tags of
+ * its message. With `edit`, a single message's task is opened for editing
+ * instead. With `ask`, a card asks first for what the task is to have — its
+ * title, tags, postpone date and due date; dismissing it makes nothing, and
+ * stops a chain before it files the message.
  */
 export async function createTasksFromMessages(
   { edit = false, ask = false }: { edit?: boolean; ask?: boolean } = {},
@@ -797,26 +799,35 @@ export async function createTasksFromMessages(
     setStatus("no message selected");
     return;
   }
+  const ids = [...new Set(targets.rows.map((row) => (isConversationRow(row) ? row.thread_members!.at(-1)! : row.id)))];
   let postpone: string | null = state.tasks.today;
   let due: string | null = null;
+  let title: string | null = null;
+  // Left out, each task has the tags of its message.
+  let tags: string[] | null = null;
   if (ask) {
-    const chosen = await pickDate("date", "Postpone until", state.tasks.today, [
-      { id: "postpone", title: "Postpone until" },
-      { id: "due", title: "Due" },
-    ]);
-    if (!chosen) throw new Cancelled();
-    const date = chosen.kind === "clear" ? null : chosen.date;
-    if (chosen.field === "due") {
-      postpone = null;
-      due = date;
-    } else postpone = date;
+    const one = ids.length === 1 ? targets.rows[0]! : null;
+    const said = await openTaskCard({
+      count: ids.length,
+      title: one ? (one.subject ?? "") : null,
+      tags: one ? messageTags(one).map((tag) => tag.name) : [],
+      knownTags: state.tasks.tags,
+      postpone: "today",
+      suggest: (input) => call<DateSuggestion[]>("suggest_dates", { input }),
+      formatDate: (date) => formatCivilDate(date, state.tasks.today),
+    });
+    if (!said) throw new Cancelled();
+    ({ postpone, due, title, tags } = said);
   }
-  const ids = [...new Set(targets.rows.map((row) => (isConversationRow(row) ? row.thread_members!.at(-1)! : row.id)))];
   const created = await call<TaskDetail[]>("create_tasks_from_messages", {
     messages: ids,
     postpone,
     due,
+    title,
+    tags,
   });
+  // A tag the card made is one of the registry's from here on.
+  if (tags?.length) state.tasks.tags = await call<TaskTagInfo[]>("list_task_tags").catch(() => state.tasks.tags);
   // Drawn before a chain goes on to file the message, so the task is on screen
   // no later than the mail leaves it.
   await refreshTasks();

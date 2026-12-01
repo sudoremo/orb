@@ -563,6 +563,7 @@ highlights:
       color: "#e6b422"                # sender and subject
       icon: fa-crown                  # a Font Awesome icon the app bundles
     breaks_focus: true                # announced during a focus all the same
+    tags: [work]                      # the mail has these tags; `tag: work` for one
 
   - name: Invoices
     when:
@@ -602,6 +603,9 @@ text is adjusted until it reads, and the status line says so at launch. An
 icon is a Font Awesome name, with or without `fa-`; an unknown name is a
 warning.
 
+**Tags.** `tags` gives the mail a rule matches [tags](#tags-on-mail), which a
+task made from it takes. Such a rule may leave the `style` out.
+
 **Focus.** `breaks_focus: true` on a rule lets the mail it matches through a
 [focus](#focus): it is announced as it arrives, and counted on the Dock by a
 mode with `badge: exceptions`. Such a rule needs a `when` and may leave the
@@ -615,6 +619,29 @@ reader repeats icons and chips beside the subject; search results and Today
 draw highlights as folders do. `:highlights` lists the rules with how many
 messages of the current folder each matches. A rule that does not parse is
 left out and named in the status line at launch.
+
+### Tags on mail
+
+Mail has tags, by the names the [tasks](#tasks)' tags have. A message shows
+them after its subject, in the list and in the reader, in the colour of the
+task tag of that name, and a task made from the message
+([`t`, `Ctrl-t`](#mail-and-chat-integration)) starts with them: a tag the
+tasks do not have yet is made.
+
+A tag comes from one of two places:
+
+- A [highlight rule](#highlight-rules) with `tags` gives them to every message
+  it matches. They are worked out as the message is shown, so a changed rule
+  applies to all mail at once, and nothing is written to the message.
+- `#` (`tag-message [tag]`) puts a tag on the message or the selection by
+  hand, from a list of the tasks' tags or a new name, and `g#`
+  (`untag-message [tag]`) takes one off again. Such a tag is kept on the
+  message as an IMAP keyword (`OrbTag_…`), so every machine has it and it
+  moves with the message. The server has to keep keywords: on one that does
+  not, the tag is gone with the next sync. A rule's tag is not taken off by
+  hand.
+
+A tag is its name whatever the case: `Work` and `work` are one tag.
 
 ### Subject rewriting
 
@@ -1043,7 +1070,8 @@ there.
 | `C` | Compose | `compose` |
 | `r` / `R` / `f` | Reply / reply all / forward | `reply`, `reply-all`, `forward` |
 | `t` / `T` | Make a task of the message or selection / show its tasks | `create-task-from-message`, `open-tasks-for-message` |
-| `Ctrl-t` | Make a task, postponed to a date the picker asks for (due on it after `Ctrl-e`) | `create-task-from-message postpone` |
+| `Ctrl-t` | Make a task on a card that asks first: title, tags, postpone date, due date | `create-task-from-message postpone` |
+| `#` / `g#` | Put a [tag](#tags-on-mail) on the message or selection / take one off | `tag-message [tag]`, `untag-message [tag]` |
 | `o` | New task, with its title and notes open to write | `create-task` |
 | `/` | [Search](#search) mail and tasks | `search-mode` |
 | `n` / `N` | Next / previous match | `next-match`, `prev-match` |
@@ -1261,7 +1289,7 @@ Type them after `:`, or bind them in `config.yml` (a key with Command is
 | `today-mail <account>|all` | One account's inbox in Today's mail, or every inbox |
 | `toggle-today-layout [stacked|columns|mixed]`, `toggle-today-mail [on|off]`, `toggle-today-tasks [on|off]`, `toggle-today-reading [on|off]`, `toggle-today-chat [on|off]`, `today-reading must-read|new` | What Today shows and how (see [Tasks](#tasks)) |
 | `clear-completed` | Hide the tasks completed so far from Today until midnight, on every machine |
-| `create-task-from-message [postpone] [edit]` | A task per selected message; `edit` opens it to write |
+| `create-task-from-message [postpone] [edit]` | A task per selected message; `postpone` asks on a card first, `edit` opens the task to write |
 | `export-tasks`, `import-tasks [path] [--include-purged]`, `import-things [path]`, `link-mail-in-notes`, `set-up-iphone` | See [Tasks](#tasks) |
 | `open-task-link <task> <message-id>` | Open a task's linked message in the mailbox |
 | `open-tasks-window`, `open-chat-window` | A window with tasks only, or chat only |
@@ -2142,12 +2170,24 @@ postpone date as its day from then on.
 ### Mail and chat integration
 
 `t` on a message, or on a selection, creates one task each, titled from the
-subject and postponed to today. The mail stays on screen and `u` takes the
-tasks back. `Ctrl-t` (`create-task-from-message postpone`) asks for the date
-first, and clearing it in the picker makes the task undated;
-`create-task-from-message edit` opens the task for editing instead, and the
-two combine. `Ctrl-t` in the [compose window](#composing) does the same for
-the message being written, once it is sent.
+subject, postponed to today and with the [tags of the mail](#tags-on-mail).
+The mail stays on screen and `u` takes the tasks back.
+
+`Ctrl-t` (`create-task-from-message postpone`) opens a card first, with what
+`t` would have made filled in: the title, the tags, the postpone date and the
+due date. `Tab` and `Shift-Tab` (or the arrows) go from field to field, and
+`Enter` makes the task. A date is typed as in the [date picker](#date-picker)
+(`fri`, `+3`, `12.9.`) and read as it is typed, the field saying beside it
+what it took the words for; an empty one is no date. In the tags, a name is
+completed from the tags there are, `Enter` or a comma ends it, and
+`Backspace` in the empty field takes the last one off. `Esc` makes nothing,
+and stops a chain of commands there. For a selection the card sets the dates
+of every task; each keeps its message's subject, and its message's tags
+unless tags are set on the card.
+
+`create-task-from-message edit` opens the task for editing instead. `Ctrl-t`
+in the [compose window](#composing) asks for a date to follow up the message
+being written, once it is sent.
 
 The link records the `Message-ID` with the subject, sender, date, account and
 last folder, so it survives the message being moved and shows what it knew

@@ -1344,6 +1344,7 @@ export async function loadHighlightStyles(): Promise<void> {
   const styles =
     (await call<HighlightStyle[]>("highlight_styles").catch(() => [] as HighlightStyle[])) ?? [];
   state.highlightStyles = new Map(styles.map((s) => [s.name, s.style]));
+  state.highlightTags = new Map(styles.map((s) => [s.name, s.tags ?? []]));
   state.highlightWarnings = [];
   for (const { name, style } of styles) {
     if (style.icon && !iconExists(style.icon)) {
@@ -1402,6 +1403,36 @@ export function highlightMarks(names: string[]): string {
     .map((l) => `<span class="chip"${colourStyle("--chip-color", l.color)}>${escape(l.label)}</span>`)
     .join("");
   return icons + labels;
+}
+/** A tag of a message: a name, the colour the tasks' tag of that name has, and where it comes from. */
+export interface MessageTag {
+  name: string;
+  colour: string | null;
+  /** Put on the message by hand, and so taken off by hand; a rule's is the rule's. */
+  byHand: boolean;
+}
+/**
+ * The tags of a message: those its highlight rules give it, then those put on
+ * it by hand, each once whatever its case. A tag is the tasks' tag of the same
+ * name, drawn in its colour and under its spelling.
+ */
+export function messageTags(m: { highlights?: string[] | null; tags?: string[] | null }): MessageTag[] {
+  const tags: MessageTag[] = [];
+  const add = (name: string, byHand: boolean): void => {
+    const key = name.trim().toLowerCase();
+    if (!key || tags.some((t) => t.name.toLowerCase() === key)) return;
+    const known = state.tasks.tags.find((t) => t.name.toLowerCase() === key);
+    tags.push({ name: known?.name ?? name.trim(), colour: known?.colour ?? null, byHand });
+  };
+  for (const rule of m.highlights ?? []) for (const tag of state.highlightTags.get(rule) ?? []) add(tag, false);
+  for (const tag of m.tags ?? []) add(tag, true);
+  return tags;
+}
+/** A message's tags as markup, drawn as a task's are. */
+export function messageTagMarks(m: { highlights?: string[] | null; tags?: string[] | null }): string {
+  return messageTags(m)
+    .map((t) => `<span class="tk-tag"${colourStyle("--tk-tag", t.colour)}>${escape(t.name)}</span>`)
+    .join("");
 }
 /** Re-read how much is staged where, for the sidebar's badges. */
 export async function refreshPendingCounts(): Promise<void> {

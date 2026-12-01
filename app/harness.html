@@ -61,6 +61,11 @@
         i % 10 === 2
           ? [{ icon: "fa-gears", color: "#d33" }, { icon: "fa-no-such-icon", color: null }, { icon: "fa-linux", color: null }]
           : [];
+      // The tags put on mail by hand, by message id. ?mailtags=1: the Boss
+      // rule gives its mail the tag `work`, and message 2 carries `Urgent`.
+      const MAIL_TAGS = {};
+      const MAILTAGS = new URLSearchParams(location.search).get("mailtags") === "1";
+      if (MAILTAGS) MAIL_TAGS[2] = ["Urgent"];
       const highlightsOf = (i) => {
         const names = [];
         if (i % 7 === 1) names.push("Boss");
@@ -808,9 +813,9 @@
               const made = args.messages.map((id) => {
                 const task = {
                   id: nextTaskId++,
-                  title: `Message #${id}`,
+                  title: args.title ?? `Message #${id}`,
                   postpone_date: args.postpone ?? null,
-                  due_date: null,
+                  due_date: args.due ?? null,
                   body: null,
                   completed_at: null,
                   deleted_at: null,
@@ -971,6 +976,10 @@
 
             // Against the day of a series, as the core reads it (todo-spec §32).
             case "suggest_dates":
+              // What no parser reads, for a field that has to say so.
+              if (args.input === "zzz") return [];
+              if (args.input === "today")
+                return [{ date: TODAY, time: null, primary: "Today", secondary: "7 Aug" }];
               if (args.day && !args.input)
                 return [
                   { date: "2026-08-07", time: null, primary: "On the day", secondary: "Fri Aug 7" },
@@ -1066,7 +1075,20 @@
             // Every style option, over a few rules, so the rendering of each
             // can be looked at: the first rows of the folder show them all.
             case "highlight_styles":
-              return HIGHLIGHT_STYLES;
+              return MAILTAGS
+                ? HIGHLIGHT_STYLES.map((h) => (h.name === "Boss" ? { ...h, tags: ["work"] } : h))
+                : HIGHLIGHT_STYLES;
+
+            // A message's uid is its id here.
+            case "tag_messages": {
+              const same = (name) => name.toLowerCase() === args.tag.toLowerCase();
+              for (const uid of args.uids) {
+                const rest = (MAIL_TAGS[uid] ?? []).filter((name) => !same(name));
+                MAIL_TAGS[uid] = args.add ? [...rest, args.tag] : rest;
+              }
+              if (args.undo) remember(args.undo, [[cmd, { ...args, add: !args.add, undo: null }]]);
+              return args.uids.length;
+            }
             case "highlight_badges":
               return [{ account: "Work", folder: "Archive", rule: "Boss", count: 3 }];
             case "highlight_counts":
@@ -1209,7 +1231,7 @@
                     date: "2026-01-01T00:00:00Z",
                     is_read: collapsed ? members.every(read) : read(i),
                     is_flagged: false,
-                    has_attachments: false, pending_action: null, highlights: highlightsOf(i),
+                    has_attachments: false, pending_action: null, highlights: highlightsOf(i), tags: MAIL_TAGS[i] ?? [],
                     thread_id: head || member ? threadId : `<m${i}@example.com>`,
                     thread_count: head || member ? 3 : 1,
                     thread_unread: collapsed ? members.filter((j) => !read(j)).length : 0,
@@ -1260,7 +1282,7 @@
                   is_forwarded: i === 1 || i === 4,
                   has_attachments: i % 17 === 0,
                   pending_action: null,
-                  highlights: highlightsOf(i),
+                  highlights: highlightsOf(i), tags: MAIL_TAGS[i] ?? [],
                   subject_icons: subjectIconsOf(i),
                 });
               }
@@ -1309,7 +1331,7 @@
                       : null,
                 has_attachments: args.id === 6,
                 remote_images_allowed: args.id % 8 === 0,
-                highlights: highlightsOf(args.id),
+                highlights: highlightsOf(args.id), tags: MAIL_TAGS[args.id] ?? [],
               };
 
             case "inline_images":
@@ -1395,7 +1417,7 @@
                   date: `2026-01-0${k + 1}T09:00:00Z`,
                   is_read: mock.read?.[j] ?? j % 3 !== 0,
                   is_flagged: false, has_attachments: false, pending_action: null,
-                  highlights: highlightsOf(j),
+                  highlights: highlightsOf(j), tags: MAIL_TAGS[j] ?? [],
                   snippet: `The opening line of message ${j}.`,
                 }));
               });

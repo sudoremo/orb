@@ -937,6 +937,24 @@ async fn mark_flagged(
     .await
 }
 
+/// Put a tag on messages or take it off; returns how many it changed.
+#[tauri::command]
+async fn tag_messages(
+    orb: State<'_, Handle>,
+    account: String,
+    folder: String,
+    uids: Vec<u32>,
+    tag: String,
+    add: bool,
+    undo: Option<String>,
+) -> Result<u32, OrbError> {
+    let orb = orb.inner().clone();
+    offload("tag_messages", move || {
+        orb.tag_messages(account, folder, uids, tag, add, undo)
+    })
+    .await
+}
+
 /// Stage a destructive action locally; nothing reaches the server until
 /// `execute_pending_actions` flushes it.
 #[tauri::command]
@@ -3977,10 +3995,20 @@ async fn create_tasks_from_messages(
     messages: Vec<i64>,
     postpone: Option<String>,
     due: Option<String>,
+    title: Option<String>,
+    tags: Option<Vec<String>>,
 ) -> Result<Vec<TaskDetail>, OrbError> {
     let orb = orb.inner().clone();
     mutate_tasks(app, "create_tasks_from_messages", move || {
-        orb.create_tasks_from_messages(messages, postpone, due)
+        orb.create_tasks_from_messages_as(
+            messages,
+            orb_core::ffi::TaskFromMessage {
+                postpone,
+                due,
+                title,
+                tags,
+            },
+        )
     })
     .await
 }
@@ -4936,6 +4964,7 @@ fn main() {
             search,
             mark_read,
             mark_flagged,
+            tag_messages,
             poll_feeds,
             feed_statuses,
             stage_action,

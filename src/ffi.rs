@@ -281,6 +281,10 @@ pub struct MessageHeader {
     /// draws them with the styles from `highlight_styles`.
     #[serde(default)]
     pub highlights: Vec<String>,
+    /// The tags put on the message by hand ([`crate::message_tags`]). Those
+    /// its highlight rules give it come with the rules' styles.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// In a threaded list: the thread this row belongs to.
     #[serde(default)]
     pub thread_id: Option<String>,
@@ -359,6 +363,7 @@ impl MessageHeader {
             has_attachments,
             pending_action: None,
             highlights: Vec::new(),
+            tags: crate::message_tags::names(&msg.flags),
             thread_id: None,
             thread_count: 1,
             thread_unread: 0,
@@ -488,6 +493,9 @@ pub struct MessageDetail {
     /// The highlight rules the message matches, for the reader's header.
     #[serde(default)]
     pub highlights: Vec<String>,
+    /// The tags put on the message by hand, as [`MessageHeader::tags`].
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// True when a part of the message is still on the server: read from
     /// what is stored, or the fetch failed. [`OrbHandle::get_message`] asks
     /// for the rest.
@@ -4818,6 +4826,7 @@ impl OrbHandle {
 
         Ok(MessageDetail {
             highlights,
+            tags: crate::message_tags::names(&message.flags),
             id: message.id.unwrap_or(message_id),
             uid: message.uid,
             message_id: message.message_id,
@@ -5201,6 +5210,43 @@ impl OrbHandle {
         }
         self.drain_outbox_in_background(&account_name);
         Ok(())
+    }
+
+    /// Put a tag on messages or take it off ([`crate::message_tags`]): in the
+    /// stored copy before this returns, on the server in the background, where
+    /// it is a keyword every machine sees. `undo` as for
+    /// [`OrbHandle::mark_read`].
+    pub fn tag_messages(
+        &self,
+        account_name: String,
+        folder_name: String,
+        uids: Vec<u32>,
+        tag: String,
+        add: bool,
+        undo: Option<String>,
+    ) -> Result<u32, OrbError> {
+        let changed = self
+            .runtime
+            .block_on(
+                self.store
+                    .queue_tag(&account_name, &folder_name, &uids, &tag, add),
+            )
+            .map_err(OrbError::from)?;
+        let count = changed.len() as u32;
+        if let Some(label) = undo {
+            self.history().record(
+                label,
+                vec![UndoAction::Tagged {
+                    account: account_name.clone(),
+                    folder: folder_name,
+                    uids: changed,
+                    tag,
+                    add: !add,
+                }],
+            );
+        }
+        self.drain_outbox_in_background(&account_name);
+        Ok(count)
     }
 
     /// Mark the message a sent reply answers `\Answered`, or the one a
@@ -7044,6 +7090,32 @@ impl OrbHandle {
                 };
                 (back, said)
             }
+            UndoAction::Tagged {
+                account,
+                folder,
+                uids,
+                tag,
+                add,
+            } => {
+                let changed = self
+                    .runtime
+                    .block_on(self.store.queue_tag(account, folder, uids, tag, *add))
+                    .map_err(OrbError::from)?;
+                self.drain_outbox_in_background(account);
+                let said = format!(
+                    "{} {} {tag}",
+                    describe_messages(changed.len()),
+                    if *add { "tagged" } else { "no longer tagged" }
+                );
+                let back = UndoAction::Tagged {
+                    account: account.clone(),
+                    folder: folder.clone(),
+                    uids: changed,
+                    tag: tag.clone(),
+                    add: !*add,
+                };
+                (back, said)
+            }
             UndoAction::Flagged {
                 account,
                 folder,
@@ -7410,6 +7482,49 @@ fn link_metadata(link: &TaskLinkedEmail) -> CachedEmailMetadata {
         account: link.cached_account.clone(),
         folder: link.cached_folder.clone(),
     }
+}
+
+/// What the person making a task from a message said of it; what is left
+/// out comes from the message.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct TaskFromMessage {
+    /// `YYYY-MM-DD`.
+    pub postpone: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub due: Option<String>,
+    /// Instead of the subject. Only for one message: several keep theirs.
+    pub title: Option<String>,
+    /// Tag names, instead of the message's own; an empty list is no tags.
+    pub tags: Option<Vec<String>>,
+}
+
+/// The registry's tags of these names, in their order, each made where the
+/// registry has none of that name yet.
+fn tag_ids_named(repo: &TaskRepository<'_>, names: &[String]) -> Result<Vec<String>, OrbError> {
+    let mut registry = repo.list_tags()?;
+    let mut ids: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let id = match registry
+            .iter()
+            .find(|tag| crate::message_tags::same(&tag.name, name))
+        {
+            Some(tag) => tag.tag_uuid.clone(),
+            None => {
+                let made = repo.create_tag(name, None)?;
+                let id = made.tag_uuid.clone();
+                registry.push(made);
+                id
+            }
+        };
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
 }
 
 /// The day of a series a picker was opened against, off the wire.
@@ -9653,14 +9768,41 @@ impl OrbHandle {
     /// `postpone`, a `YYYY-MM-DD` date, puts the new tasks in the view for
     /// that day — today's for Today — and `due` gives them a due date, both in
     /// the same change, so one undo takes the whole thing back.
+    ///
+    /// Each task has the tags of its message ([`crate::message_tags`]), those
+    /// of its highlight rules and those put on it by hand, as tags of the
+    /// same name, made where there is none yet.
     pub fn create_tasks_from_messages(
         &self,
         message_ids: Vec<i64>,
         postpone: Option<String>,
         due: Option<String>,
     ) -> Result<Vec<TaskDetail>, OrbError> {
-        let postpone = postpone.as_deref().map(parse_task_date).transpose()?;
-        let due = due.as_deref().map(parse_task_date).transpose()?;
+        self.create_tasks_from_messages_as(
+            message_ids,
+            TaskFromMessage {
+                postpone,
+                due,
+                ..TaskFromMessage::default()
+            },
+        )
+    }
+
+    /// [`OrbHandle::create_tasks_from_messages`] with what the person making
+    /// the tasks said of them: a title instead of the subject, for one
+    /// message, and tags instead of the message's own.
+    pub fn create_tasks_from_messages_as(
+        &self,
+        message_ids: Vec<i64>,
+        said: TaskFromMessage,
+    ) -> Result<Vec<TaskDetail>, OrbError> {
+        let postpone = said.postpone.as_deref().map(parse_task_date).transpose()?;
+        let due = said.due.as_deref().map(parse_task_date).transpose()?;
+        let said_title = said
+            .title
+            .as_deref()
+            .map(normalise_title)
+            .filter(|title| !title.is_empty() && message_ids.len() == 1);
         let sources = self
             .store
             .message_link_sources(&message_ids)
@@ -9681,7 +9823,17 @@ impl OrbHandle {
             };
 
             for source in &sources {
-                let title = normalise_title(&munger.munge(source.subject.as_deref()));
+                let title = match &said_title {
+                    Some(title) => title.clone(),
+                    None => normalise_title(&munger.munge(source.subject.as_deref())),
+                };
+                let tags = match &said.tags {
+                    Some(tags) => tags.clone(),
+                    None => self
+                        .store
+                        .message_tags(source.local_id)
+                        .map_err(OrbError::from)?,
+                };
                 let task_id = Self::create_linked_task(
                     repo,
                     ctx,
@@ -9699,6 +9851,10 @@ impl OrbHandle {
                     due,
                     &mut undo,
                 )?;
+                let tag_ids = tag_ids_named(repo, &tags)?;
+                if !tag_ids.is_empty() {
+                    repo.set_tags(task_id, tag_ids, ctx)?;
+                }
                 created.push(Self::load_detail(
                     repo,
                     task_id,
@@ -14155,6 +14311,159 @@ mod task_tests {
     // ------------------------------------------------------------------
     // Email integration (§6)
     // ------------------------------------------------------------------
+
+    /// Mail has the tags its highlight rules give it and those put on it by
+    /// hand, and a task made from it takes them, as tags of the same name.
+    #[test]
+    fn a_task_made_from_a_message_takes_the_tags_of_the_message() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut config = task_config(&dir);
+        config.highlights = serde_saphyr::from_str(
+            "- name: External\n  when: { subject: 're:^\\[EXT\\]' }\n  tags: [external, Finance]\n",
+        )
+        .expect("the highlights parse");
+        let (orb, message_ids) = handle_with_mail_for(config);
+        // A tag there already, under another case, is the one taken.
+        let finance = orb.create_task_tag("finance".to_string(), None).unwrap();
+
+        // By hand, on both messages; taken back from one.
+        let tagged = orb
+            .tag_messages(
+                "Work".into(),
+                "INBOX".into(),
+                vec![1, 2],
+                "Urgent".into(),
+                true,
+                Some("tag 2 messages".into()),
+            )
+            .unwrap();
+        assert_eq!(tagged, 2);
+        orb.tag_messages(
+            "Work".into(),
+            "INBOX".into(),
+            vec![2],
+            "urgent".into(),
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            orb.store.message_tags(message_ids[0]).unwrap(),
+            ["external", "Finance", "Urgent"]
+        );
+        assert!(orb.store.message_tags(message_ids[1]).unwrap().is_empty());
+
+        let created = orb
+            .create_tasks_from_messages(message_ids.clone(), None, None)
+            .expect("create from messages");
+        let names = |detail: &TaskDetail| -> Vec<String> {
+            detail
+                .task
+                .tags
+                .iter()
+                .map(|tag| tag.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&created[0]), ["external", "finance", "Urgent"]);
+        assert_eq!(created[0].task.tags[1].id, finance.id);
+        assert!(names(&created[1]).is_empty(), "\"Lunch?\" has no tag");
+        let registry: Vec<String> = orb
+            .list_task_tags()
+            .unwrap()
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect();
+        assert_eq!(registry, ["finance", "external", "Urgent"]);
+
+        // What is said of the task stands instead of what the message has.
+        let said = orb
+            .create_tasks_from_messages_as(
+                vec![message_ids[0]],
+                TaskFromMessage {
+                    title: Some("  Check the budget ".to_string()),
+                    tags: Some(vec!["finance".to_string()]),
+                    due: Some("2031-03-14".to_string()),
+                    ..TaskFromMessage::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(said[0].task.title, "Check the budget");
+        assert_eq!(names(&said[0]), ["finance"]);
+        assert_eq!(said[0].task.due_date.as_deref(), Some("2031-03-14"));
+        let untagged = orb
+            .create_tasks_from_messages_as(
+                vec![message_ids[0]],
+                TaskFromMessage {
+                    tags: Some(Vec::new()),
+                    ..TaskFromMessage::default()
+                },
+            )
+            .unwrap();
+        assert!(names(&untagged[0]).is_empty());
+        // A title is one task's: several messages keep their subjects.
+        let several = orb
+            .create_tasks_from_messages_as(
+                message_ids.clone(),
+                TaskFromMessage {
+                    title: Some("One for all".to_string()),
+                    ..TaskFromMessage::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(several[1].task.title, "Lunch?");
+    }
+
+    /// A tag put on mail by hand is taken back by an undo, and put back by a
+    /// redo.
+    #[test]
+    fn tagging_mail_is_undone_and_redone() {
+        let (_dir, orb, message_ids) = handle_with_mail();
+        let tags = |orb: &OrbHandle| orb.store.message_tags(message_ids[0]).unwrap();
+        orb.tag_messages(
+            "Work".into(),
+            "INBOX".into(),
+            vec![1],
+            "Über uns".into(),
+            true,
+            Some("tag 1 message".into()),
+        )
+        .unwrap();
+        assert_eq!(tags(&orb), ["Über uns"]);
+        let report = orb.undo().unwrap().unwrap();
+        assert_eq!(report.label, "tag 1 message");
+        assert_eq!(report.said, "1 message no longer tagged Über uns");
+        assert!(tags(&orb).is_empty());
+        redo(&orb).unwrap();
+        assert_eq!(tags(&orb), ["Über uns"]);
+        // A tag is its name whatever the case: it is neither put on twice nor
+        // left on under another spelling.
+        let again = |name: &str, add: bool| {
+            orb.tag_messages(
+                "Work".into(),
+                "INBOX".into(),
+                vec![1],
+                name.into(),
+                add,
+                None,
+            )
+            .unwrap()
+        };
+        assert_eq!(again("über uns", true), 0);
+        assert_eq!(tags(&orb), ["Über uns"]);
+        assert_eq!(again("ÜBER UNS", false), 1);
+        assert!(tags(&orb).is_empty());
+        assert!(matches!(
+            orb.tag_messages(
+                "Work".into(),
+                "INBOX".into(),
+                vec![1],
+                "  ".into(),
+                true,
+                None
+            ),
+            Err(OrbError::InvalidInput { .. })
+        ));
+    }
 
     /// A task made from a message lands in Today, and taking it back is one
     /// undo, not one for the task and another for its date.

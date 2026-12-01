@@ -16,7 +16,7 @@ import { escape, icon, listDate, parseFrom, readerDate, recipientNames, subjectI
 import { cursorRow } from "./list";
 import { AttachmentMeta, InlineImage, MessageDetail, MessageHeader, SenderCheck } from "./model";
 import { attachmentChips, plainBody, prepareHtml, senderWarningsHtml } from "./reader";
-import { highlightMarks, iconExists } from "./sidebar";
+import { highlightMarks, iconExists, messageTagMarks } from "./sidebar";
 import { el, state } from "./state";
 import { renderMessageTasks } from "./taskdetail";
 import type { TaskSummary } from "./tasklist";
@@ -358,7 +358,7 @@ function paintCard(conv: MailConversation, m: MessageHeader, card: HTMLElement, 
   const to = recipientNames(m.to_display ?? d?.to_display ?? null, own);
   const preview = open ? (to ? `to ${escape(to)}` : "") : escape(m.snippet ?? "");
   setHtml(card.querySelector(".card-pv"), preview);
-  setHtml(card.querySelector(".card-marks"), m.highlights?.length ? highlightMarks(m.highlights) : "");
+  setHtml(card.querySelector(".card-marks"), highlightMarks(m.highlights ?? []) + messageTagMarks(m));
   const when = card.querySelector<HTMLElement>(".card-when");
   if (when) {
     const text = m.date ? listDate(m.date, state.settings.dateFormat, null) : "";

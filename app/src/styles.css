@@ -4002,6 +4002,129 @@ body.compose {
   text-overflow: ellipsis;
 }
 
+/* The card a task is made on (taskcard.ts): one row a field, the label a
+   quiet column before it, and beside a date what it was read as. */
+.dp.tc {
+  width: min(520px, 92vw);
+}
+
+.tc-body {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  background: var(--bg);
+}
+
+.tc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 14px;
+}
+
+.tc-row:focus-within {
+  background: var(--accent-soft);
+}
+
+.tc-label {
+  flex: none;
+  width: 68px;
+  color: var(--fg2);
+  font-size: var(--font-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.tc-row:focus-within .tc-label {
+  color: var(--accent);
+}
+
+.tc-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 3px 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  user-select: text;
+}
+
+.tc-input::placeholder {
+  color: var(--fg3);
+}
+
+.tc-title {
+  font-size: var(--font-lg);
+}
+
+.tc-note,
+.tc-reading {
+  color: var(--fg2);
+  font-size: var(--font-sm);
+}
+
+.tc-reading {
+  flex: none;
+  text-align: right;
+}
+
+.tc-row.invalid .tc-reading {
+  color: var(--danger);
+}
+
+.tc-tags {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.tc-chips {
+  display: contents;
+}
+
+.tc-chips .tk-tag {
+  cursor: default;
+}
+
+.tc-chips .tk-tag .x {
+  margin-left: 5px;
+  color: var(--fg3);
+}
+
+.tc-tag {
+  flex: 1 1 80px;
+}
+
+/* The names a tag being typed could be, under the field they complete. */
+.tc-offer {
+  margin: 0 14px 4px calc(14px + 68px + 12px);
+  padding: 3px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--pane);
+}
+
+.tc-offer[hidden] {
+  display: none;
+}
+
+.tc-offer li {
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.tc-offer li.highlighted {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+}
+
 /* ---------------------------------------------------------------------------
    Tasks
 

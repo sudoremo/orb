@@ -523,6 +523,13 @@ Worth doing, not on the path to daily use.
 - Address book editing and vCard import.
 - Today in the tasks window grouped into Overdue, Today and Done today, as
   the mockup's Tasks window state draws it.
+- Tags on mail (`todo-spec.md` §33): renaming a task tag does not rename the
+  keyword on the mail that carries it; a server that does not keep keywords
+  drops a tag put on by hand without a word, at the next sync; search has no
+  `tag:` for mail; a filter rule cannot put a tag on.
+- The card of §33 is for mail only: `Ctrl-t` on a chat thread and in the
+  compose window still asks for a date alone, and since the card nothing
+  opens the date picker with two dates to switch between (`switch-field`).
 - Per-occurrence editing of recurring tasks (out of scope in `todo-spec.md`
   §15). One occurrence can be moved (§32), but its deadline or a reminder
   cannot be changed for that occurrence alone: `D` and `r` restate the series.

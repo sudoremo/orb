@@ -478,3 +478,95 @@ filters:
     assert_eq!(container.get_message_count("INBOX").await.unwrap(), 0);
     assert_eq!(container.get_message_count(&reading).await.unwrap(), 1);
 }
+
+/// A tag put on mail by hand is a keyword on the server, so another machine
+/// has it after its sync; a highlight rule's tag is worked out on each.
+#[tokio::test]
+#[ignore = "requires Docker"]
+async fn a_tag_put_on_mail_reaches_the_server_and_another_machine() {
+    const TAGGING: &str = "\
+highlights:
+  - name: News
+    when:
+      from: '*@news.example.com'
+    tags: [news]
+";
+    let container = DovecotContainer::start().await.expect("start Dovecot");
+    container
+        .prepopulate_mailbox(
+            "INBOX",
+            &[message("desk@news.example.com", "Weekly digest")],
+        )
+        .await
+        .expect("mail");
+
+    let message_id = |ctx: &TestContext| -> i64 {
+        db(ctx)
+            .connection()
+            .query_row("SELECT id FROM messages ORDER BY id LIMIT 1", [], |row| {
+                row.get(0)
+            })
+            .expect("the message")
+    };
+
+    let here = TestContext::new();
+    let store = Store::new(config_with(
+        &here,
+        &container.host,
+        container.imaps_port,
+        TAGGING,
+    ))
+    .expect("open the store");
+    sync_inbox(&store).await;
+    let uids = stored_uids(&here, "INBOX");
+    let changed = store
+        .queue_tag("Test", "INBOX", &uids, "Über uns", true)
+        .await
+        .expect("tag");
+    assert_eq!(changed, uids);
+    assert_eq!(
+        store.message_tags(message_id(&here)).expect("tags"),
+        ["news", "Über uns"],
+        "here at once, before the server has heard"
+    );
+    // The next sync carries the queued write out.
+    sync_inbox(&store).await;
+    let on_server = flags(&container, "INBOX").await;
+    assert!(
+        on_server[0]
+            .iter()
+            .any(|flag| flag.contains("OrbTag__c3_9cber_20uns")),
+        "{on_server:?}"
+    );
+    assert_eq!(
+        store.message_tags(message_id(&here)).expect("tags"),
+        ["news", "Über uns"],
+        "and still here once the server's flags have been read back"
+    );
+
+    let there = TestContext::new();
+    let other = Store::new(config_with(
+        &there,
+        &container.host,
+        container.imaps_port,
+        TAGGING,
+    ))
+    .expect("open the other store");
+    sync_inbox(&other).await;
+    assert_eq!(
+        other.message_tags(message_id(&there)).expect("tags"),
+        ["news", "Über uns"]
+    );
+
+    // Taken off on one machine, it is gone from the other.
+    other
+        .queue_tag("Test", "INBOX", &uids, "über uns", false)
+        .await
+        .expect("untag");
+    sync_inbox(&other).await;
+    sync_inbox(&store).await;
+    assert_eq!(
+        store.message_tags(message_id(&here)).expect("tags"),
+        ["news"]
+    );
+}

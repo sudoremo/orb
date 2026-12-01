@@ -37,13 +37,13 @@ import { openAllInConversation, scrollConversation, shownConversation, toggleInC
 import { focusSearch, renderSearchBox } from "./search";
 import { clearFilter, openFilter } from "./filter";
 import { clearSelection, reportSelection, selectionSize } from "./selection";
-import { hasMailHalf, highlightLook, openPin, pinLabel, showPinKeys, highlightMarks, inTaskSection, inTaskView, refreshFolders, refreshPendingCounts, renderFolders, selectableFolders, taskSectionActive, toggleFold, togglePin } from "./sidebar";
+import { hasMailHalf, highlightLook, openPin, pinLabel, showPinKeys, highlightMarks, messageTags, inTaskSection, inTaskView, refreshFolders, refreshPendingCounts, renderFolders, selectableFolders, taskSectionActive, toggleFold, togglePin } from "./sidebar";
 import { ITEM, SearchKind, WINDOW, el, openPanel, state, todayHasMail } from "./state";
 import { closeItemWindow } from "./itemwindow";
 import { describeCount, runSync, syncAll, syncCurrentFolder } from "./sync";
 import { toggleSortMenu, toggleTodayMenu } from "./toolbar";
 import { nextSection, todayKeeps } from "./today";
-import { queuedWrite, refreshList, settleWrites, withCursorMessage, withMessages } from "./targets";
+import { queuedWrite, refreshList, settleWrites, targetMessages, withCursorMessage, withMessages } from "./targets";
 import { acceptTaskEdit, attachFilesToTask, beginTaskEdit, cancelTaskEdit, findTag, moveTaskEditField, newTaskPostponeDate, offerTags, pickDate, seriesOf, setBothTaskDates, setTaskDate } from "./taskedit";
 import { moveTaskBy, selectTaskRange } from "./taskpointer";
 import { showIphoneSetup } from "./iphonesetup";
@@ -189,6 +189,49 @@ const MAIL_COMMANDS: Record<string, Command> = {
       );
       offerUndo(`${flagged ? "flagged" : "unflagged"} ${describeCount(t.count)}`);
     }),
+
+  /**
+   * Put a tag on the mail: one of the tasks' tags, or a new name. It is kept
+   * on the message as a keyword, so every machine sees it, and a task made of
+   * the message takes it.
+   */
+  "tag-message": async (args) => {
+    let name = args.join(" ").trim();
+    if (!name) {
+      const picked = await openPicker({
+        title: "Tag message",
+        placeholder: "tag",
+        items: state.tasks.tags.map((tag) => ({ value: tag.name, label: tag.name })),
+        typed: (text) => `New tag “${text}”`,
+      });
+      name = picked?.trim() ?? "";
+      if (!name) return;
+    }
+    const known = state.tasks.tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    const tag = known?.name ?? name;
+    await tagMessages(tag, true);
+  },
+
+  /** Take a tag off the mail again. A tag a highlight rule gives is the rule's to take. */
+  "untag-message": async (args) => {
+    let name = args.join(" ").trim();
+    if (!name) {
+      const targets = await targetMessages();
+      const onThem = (targets?.rows ?? []).flatMap((row) => messageTags(row));
+      const byHand = [...new Set(onThem.filter((t) => t.byHand).map((t) => t.name))];
+      if (byHand.length === 0) {
+        setStatus(onThem.length > 0 ? "these tags come from highlight rules, not from a hand" : "no tag to take off");
+        return;
+      }
+      const picked =
+        byHand.length === 1
+          ? byHand[0]!
+          : await openPicker({ title: "Remove tag", placeholder: "tag", items: byHand.map((t) => ({ value: t, label: t })) });
+      name = picked?.trim() ?? "";
+      if (!name) return;
+    }
+    await tagMessages(name, false);
+  },
 
   // Staged actions: recorded locally, applied to the server by `expunge`.
   "mark-delete": async () => {
@@ -2225,3 +2268,26 @@ export const vim = new Vim(activeBindings, dispatchCommand, (sequence, table) =>
   showKeyHints(sequence, table, describePin);
   showPinKeys(sequence, table);
 });
+/** Put `tag` on the targeted messages or take it off, on screen at once. */
+async function tagMessages(tag: string, add: boolean): Promise<void> {
+  const same = (name: string): boolean => name.toLowerCase() === tag.toLowerCase();
+  await withMessages(async (t, account, folder) => {
+    const undo = `${add ? "tag" : "untag"} ${describeCount(t.count)}`;
+    queuedWrite(
+      t.rows,
+      (m) => {
+        const rest = (m.tags ?? []).filter((name) => !same(name));
+        m.tags = add ? [...rest, tag] : rest;
+      },
+      () => call("tag_messages", { account, folder, uids: t.uids, tag, add, undo }),
+    );
+    // The reader shows the same message: its header follows.
+    const open = state.detail;
+    if (open && t.rows.some((m) => m.id === open.id)) {
+      const rest = (open.tags ?? []).filter((name) => !same(name));
+      open.tags = add ? [...rest, tag] : rest;
+      renderReader();
+    }
+    offerUndo(`${add ? "tagged" : "untagged"} ${describeCount(t.count)} ${tag}`);
+  });
+}

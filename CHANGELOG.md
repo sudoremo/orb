@@ -41,6 +41,10 @@ The first release.
 - A task list stored as messages in one IMAP folder, so every machine sees the
   same list: dates, recurrence, tags, steps, reminders, attachments and a log
   per task. One key turns a message or a chat thread into a task.
+- Tags on mail, by the names the tasks' tags have: from highlight rules, or
+  put on by hand as IMAP keywords every machine sees. A task made from a
+  message takes them, and `Ctrl-t` makes one on a card that asks for title,
+  tags, postpone date and due date first.
 - A repeating task keeps its deadline and its reminders as their distance
   from its day (`on the day`, `2 days after`, `day before 18:00`), so every
   occurrence gets them, and postponing one occurrence moves only that one.

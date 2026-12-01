@@ -24,7 +24,7 @@ import { MessageHeader, SearchHit, SortKey, sortOrder } from "./model";
 import { openReading, paintReadingRows, renderReadingSection, setTodayReadingShows, todayReading, todayReadingShows } from "./reading";
 import { renderReader } from "./reader";
 import { clearSelection, isSelected, reportSelection, selectRange } from "./selection";
-import { hasMailHalf, highlightLook, iconExists, inTaskView, renderFolders, selectableFolders, taskSectionActive } from "./sidebar";
+import { hasMailHalf, highlightLook, iconExists, inTaskView, messageTagMarks, renderFolders, selectableFolders, taskSectionActive } from "./sidebar";
 import { FETCH_DEBOUNCE, OVERSCAN, PAGE_PREFETCH, PAGE_RETENTION, PAGE_SIZE, ITEM, el, openPanel, state } from "./state";
 import { canGroupByTag, chooseTodayAccount, dueFirst, dueFirstOn, dueNowCount, groupedByTag, setDueFirst, inboxFolders, keyFor, setGroupByTag, toggleSearchCompleted, scheduleTaskCounts, todayAccount, todayColumns, todayInboxes } from "./taskview";
 
@@ -469,10 +469,11 @@ function show(cell: HTMLElement, visible: boolean): void {
   if (cell.hidden === visible) cell.hidden = !visible;
 }
 /** Give a row the look of the highlight rules its message matches. */
-function applyHighlight(node: RowNode, names: string[]): void {
+function applyHighlight(node: RowNode, names: string[], m?: MessageHeader): void {
   // The appearance is part of the key: the cursor's tint is worked out
   // against the cursor fill of the look and the light or dark in force.
-  const key = `${names.join("\u0000")}\u0001${document.documentElement.dataset.look}${darkScheme.matches}`;
+  const tags = m ? messageTagMarks(m) : "";
+  const key = `${names.join("\u0000")}\u0001${document.documentElement.dataset.look}${darkScheme.matches}\u0001${tags}`;
   if (node.el.dataset.hl === key) return;
   node.el.dataset.hl = key;
   const look = highlightLook(names);
@@ -484,9 +485,10 @@ function applyHighlight(node: RowNode, names: string[]): void {
   node.marks.innerHTML = look.icons
     .map((i) => configIcon(i.icon, i.color))
     .join("");
-  node.labels.innerHTML = look.labels
-    .map((l) => `<span class="chip"${colourStyle("--chip-color", l.color)}>${escape(l.label)}</span>`)
-    .join("");
+  node.labels.innerHTML =
+    look.labels
+      .map((l) => `<span class="chip"${colourStyle("--chip-color", l.color)}>${escape(l.label)}</span>`)
+      .join("") + tags;
 }
 const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 const cursorTints = new Map<string, string | null>();
@@ -701,7 +703,7 @@ function fillRow(node: RowNode, m: MessageHeader, cursor: boolean, selected: boo
   if (spoofedName(name, email)) cls += " spoofed";
   cls += highlightClasses(highlights);
   if (node.el.className !== cls) node.el.className = cls;
-  applyHighlight(node, highlights);
+  applyHighlight(node, highlights, m);
   applyThread(node, m);
 
   // One mark: a staged delete outranks unread, which outranks answered and

@@ -141,8 +141,20 @@ impl HighlightSet {
             .map(|rule| HighlightStyle {
                 name: rule.name.clone(),
                 style: rule.style.clone(),
+                tags: rule.tags.clone(),
             })
             .collect()
+    }
+
+    /// The tags the rules named give, in rule order, each once.
+    pub fn tags_of(&self, rules: &[String]) -> Vec<String> {
+        let mut tags = Vec::new();
+        for rule in self.rules.iter().filter(|rule| rules.contains(&rule.name)) {
+            for tag in &rule.tags {
+                crate::message_tags::add(&mut tags, tag);
+            }
+        }
+        tags
     }
 }
 
@@ -199,6 +211,7 @@ impl RawRemoteImageRule {
             when,
             style: Style::default(),
             breaks_focus: false,
+            tags: Vec::new(),
         })
     }
 }
@@ -215,6 +228,34 @@ struct RawHighlight {
     style: RawStyle,
     #[serde(default)]
     breaks_focus: bool,
+    /// One tag, or a list of them.
+    #[serde(default, alias = "tag")]
+    tags: OneOrMany,
+}
+
+/// `tag: work` or `tags: [work, invoices]`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    #[default]
+    None,
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    fn names(self) -> Vec<String> {
+        let mut names = Vec::new();
+        let given = match self {
+            OneOrMany::None => Vec::new(),
+            OneOrMany::One(name) => vec![name],
+            OneOrMany::Many(names) => names,
+        };
+        for name in given {
+            crate::message_tags::add(&mut names, &name);
+        }
+        names
+    }
 }
 
 impl RawHighlight {
@@ -225,7 +266,8 @@ impl RawHighlight {
         let when = self.when.compile()?;
         let style = self.style.compile(label, warnings)?;
         let breaks_focus = self.breaks_focus && !when.is_empty();
-        if style == Style::default() && !breaks_focus {
+        let tags = self.tags.names();
+        if style == Style::default() && !breaks_focus && tags.is_empty() {
             return Err("`style` changes nothing".to_string());
         }
         if self.breaks_focus && !breaks_focus {
@@ -240,6 +282,7 @@ impl RawHighlight {
             when,
             style,
             breaks_focus,
+            tags,
         })
     }
 }
@@ -255,6 +298,8 @@ pub struct HighlightRule {
     /// Whether mail the rule matches is announced during a focus
     /// ([`crate::focus`]).
     pub breaks_focus: bool,
+    /// The tags the mail it matches has ([`crate::message_tags`]).
+    pub tags: Vec<String>,
 }
 
 /// A rule's `when`: the filter conditions, and the ones only a rendering can
@@ -456,11 +501,12 @@ pub struct Style {
     pub sidebar_badge: bool,
 }
 
-/// A rule's name with its style, for the interface.
+/// A rule's name with its style and the tags it gives, for the interface.
 #[derive(Debug, Clone, Serialize)]
 pub struct HighlightStyle {
     pub name: String,
     pub style: Style,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -740,6 +786,37 @@ impl Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rule_can_give_its_mail_tags_and_draw_nothing() {
+        let set = set(
+            "- name: Invoices\n  when: { subject: 're:(?i)invoice' }\n  tag: invoices\n\
+             - name: Boss\n  when: { from: anna@example.com }\n  tags: [work, ' Invoices ', work]\n  \
+             style: { bold: true }\n\
+             - name: Nothing\n  when: { list_id: '*' }\n  tags: []\n",
+        );
+        let tags: Vec<(&str, &[String])> = set
+            .rules
+            .iter()
+            .map(|rule| (rule.name.as_str(), rule.tags.as_slice()))
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                ("Invoices", &["invoices".to_string()][..]),
+                ("Boss", &["work".to_string(), "Invoices".to_string()][..]),
+            ],
+            "{:?}",
+            set.warnings
+        );
+        assert_eq!(set.styles()[0].tags, ["invoices"]);
+        // Of every rule that matched, in rule order, a tag once whatever its case.
+        assert_eq!(
+            set.tags_of(&["Boss".to_string(), "Invoices".to_string()]),
+            ["invoices", "work"]
+        );
+        assert!(set.tags_of(&["Other".to_string()]).is_empty());
+    }
 
     #[test]
     fn a_rule_can_say_that_its_mail_breaks_a_focus() {

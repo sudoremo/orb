@@ -65,6 +65,8 @@ export interface MessageHeader {
   pending_action: string | null;
   /** The highlight rules the message matches, in rule order. */
   highlights: string[];
+  /** The tags put on the message by hand; those of its rules come with the rules. */
+  tags?: string[];
   /** In a threaded list: the thread this row belongs to. */
   thread_id?: string | null;
   /** Members of the thread; 1 outside a threaded list. */
@@ -106,6 +108,8 @@ export interface HighlightStyleFields {
 export interface HighlightStyle {
   name: string;
   style: HighlightStyleFields;
+  /** The tags the rule gives the messages it matches. */
+  tags?: string[];
 }
 /** A badged highlight rule's unread count in one folder. */
 export interface HighlightBadge {
@@ -151,6 +155,8 @@ export interface MessageDetail {
   remote_images_allowed: boolean;
   /** The highlight rules the message matches, for the header. */
   highlights: string[];
+  /** The tags put on the message by hand. */
+  tags?: string[];
 }
 /** What a message's headers say against its sender. */
 export interface SenderCheck {

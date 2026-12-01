@@ -84,6 +84,14 @@ pub enum Step {
         uids: Vec<u32>,
         flagged: bool,
     },
+    /// Put a tag on these messages, or take it off.
+    Tagged {
+        account: String,
+        folder: String,
+        uids: Vec<u32>,
+        tag: String,
+        add: bool,
+    },
     /// Move the messages named by their `Message-ID` out of `from` into `to`.
     ///
     /// By `Message-ID` because a move gives a message a new UID in its new
@@ -296,7 +304,9 @@ impl Step {
     fn is_empty(&self) -> bool {
         match self {
             Step::Tasks(entry) => entry.is_empty(),
-            Step::Read { uids, .. } | Step::Flagged { uids, .. } => uids.is_empty(),
+            Step::Read { uids, .. } | Step::Flagged { uids, .. } | Step::Tagged { uids, .. } => {
+                uids.is_empty()
+            }
             Step::Move { message_ids, .. }
             | Step::MoveAcross { message_ids, .. }
             | Step::Copy { message_ids, .. }

@@ -23,6 +23,7 @@ pub mod imap;
 pub mod keychain;
 pub mod logger;
 pub mod message_links;
+pub mod message_tags;
 pub mod mime;
 pub mod models;
 pub mod net;

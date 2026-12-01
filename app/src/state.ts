@@ -159,6 +159,8 @@ export const state = {
   outbox: [] as QueuedSend[],
   /** The highlight rules' styles by name, in rule order. */
   highlightStyles: new Map<string, HighlightStyleFields>(),
+  /** The tags each highlight rule gives the messages it matches. */
+  highlightTags: new Map<string, string[]>(),
   /** The badged highlight rules' unread counts, keyed `account\u0000folder`. */
   highlightBadges: new Map<string, HighlightBadge[]>(),
   /** Icons the highlight rules name that the bundled set does not have. */

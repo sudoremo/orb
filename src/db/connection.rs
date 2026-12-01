@@ -5562,6 +5562,28 @@ impl Database {
         Ok(())
     }
 
+    /// The flags of the stored copies of these messages, by UID; a UID that is
+    /// not stored is absent.
+    pub fn flags_of(&self, folder_id: i64, uids: &[u32]) -> Result<Vec<(u32, Vec<String>)>> {
+        let mut read = self
+            .conn
+            .prepare("SELECT flags FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
+        let mut found = Vec::with_capacity(uids.len());
+        for uid in uids {
+            let raw: Option<String> =
+                match read.query_row(params![folder_id, uid], |row| row.get(0)) {
+                    Ok(raw) => raw,
+                    Err(rusqlite::Error::QueryReturnedNoRows) => continue,
+                    Err(e) => return Err(e.into()),
+                };
+            found.push((
+                *uid,
+                serde_json::from_str(raw.as_deref().unwrap_or("[]")).unwrap_or_default(),
+            ));
+        }
+        Ok(found)
+    }
+
     /// Add or remove one flag on the stored copies of these messages, before
     /// the server hears of it.
     ///

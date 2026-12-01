@@ -192,6 +192,9 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
   t: "create-task-from-message",
   "<c-t>": "create-task-from-message postpone",
   T: "open-tasks-for-message",
+  // A tag on the mail, which a task made of it takes; `g#` takes one off.
+  "#": "tag-message",
+  "g#": "untag-message",
   // A new task from anywhere, as in a task list: Today opens on its mail.
   o: "create-task",
   // `<tab>` moves between the two halves of whatever is on screen — the two

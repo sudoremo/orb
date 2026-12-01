@@ -1289,7 +1289,7 @@ function guide() {
 
 const SARA = 'sara.brunner@example.com';
 const MAIL = [
-  { from: 'Sara Brunner', addr: SARA, subj: 'Q4 roadmap — draft for review', snip: 'Hi Sam, attached is the first draft. The biggest open question is whether we ship offline sync…', date: '12:04', unread: 1, att: 1, thr: 3, task: 1 },
+  { from: 'Sara Brunner', addr: SARA, subj: 'Q4 roadmap — draft for review', snip: 'Hi Sam, attached is the first draft. The biggest open question is whether we ship offline sync…', date: '12:04', unread: 1, att: 1, thr: 3, task: 1, tags: ['work'] },
   { from: 'GitHub', addr: 'notifications@github.com', subj: '[orb] Sync stalls after wake on VPN (#214)', snip: 'Opened by a contributor: after resuming from sleep on a corporate VPN the IDLE connection…', date: '11:52', unread: 1, hl: 'github' },
   { from: 'Lukas Meier', addr: 'lukas.meier@example.ch', subj: 'Re: Lunch Thursday?', snip: 'Works for me. 12:15 at the usual place?', date: '11:30', unread: 1, thr: 4 },
   { from: 'service@paypal.com', addr: 'security@paypa1-support.ru', subj: 'Your account has been limited', snip: 'We noticed unusual activity. Confirm your details within 24 hours to restore full access.', date: '10:41', unread: 1, spoof: 1 },
@@ -1512,6 +1512,7 @@ function mailRow(m, cursor, kind) {
   const meta = [];
   if (m.folder) meta.push(`<span class="fld">${m.folder}</span>`);
   if (m.hl) meta.push(`<span class="hl">${m.hl}</span>`);
+  if (m.tags) meta.push(...m.tags.map((t) => `<span class="hl mtag">#${t}</span>`));
   if (m.staged === 'move') meta.push(`<span class="stg">→ Archive</span>`);
   if (m.task) meta.push(`<span class="mtask" title="1 open task">${ic('task')}<span class="only-t">task</span></span>`);
   if (m.att) meta.push(`<span class="only-h">${ic('clip')}</span>`);

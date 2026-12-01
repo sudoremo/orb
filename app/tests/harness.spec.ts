@@ -2829,7 +2829,7 @@ test("undo in a task list takes back the last mail action too, and redo does it 
   await expect(page.locator("#status")).toHaveText("redone: unflag 1 message");
 });
 
-test("Ctrl-T asks for the date first, and dismissing the picker stops the chain before it files the message", async ({ page }) => {
+test("Ctrl-T opens a card for the task first, and dismissing it stops the chain before it files the message", async ({ page }) => {
   await page.goto("/harness.html?tasks=1");
   await expect(page.locator("#list")).toHaveClass(/task-view/);
   await page.locator('#folders .sb-row[title="Archive"]').click();
@@ -2839,51 +2839,137 @@ test("Ctrl-T asks for the date first, and dismissing the picker stops the chain 
   await page.locator("#list").focus();
   await expect(page.locator("#list")).toHaveClass(/focused/);
 
-  // `Y` is `y` with `postpone`; escaping the picker makes nothing and files nothing.
+  // `Y` is `y` with `postpone`; escaping the card makes nothing and files nothing.
   await page.keyboard.press("Shift+Y");
-  await expect(page.locator(".dp-title")).toHaveText("Postpone until");
+  await expect(page.locator(".tc .dp-title")).toHaveText("New task from message");
   await page.keyboard.press("Escape");
   await expect(page.locator(".dp")).toHaveCount(0);
   await page.waitForTimeout(100);
   expect(await callsTo(page, "create_tasks_from_messages")).toHaveLength(0);
   expect(await callsTo(page, "stage_action")).toHaveLength(0);
   await expect(cursorSubject(page)).toHaveText("Message #0");
+  await expect(page.locator("#list")).toBeFocused();
 
-  // The built-in `<c-t>` makes the task on the day picked, and leaves the mail where it is.
+  // The built-in `<c-t>`: Enter on the card as it opens makes the task for today,
+  // titled by the subject, and leaves the mail where it is.
   await page.keyboard.press("Control+t");
-  await page.locator(".dp-input").fill("thu");
-  await expect(page.locator(".dp-list li").first()).toContainText("20 Aug");
+  await expect(page.locator(".tc-title")).toBeFocused();
+  await expect(page.locator(".tc-title")).toHaveValue("Message #0");
+  await expect(page.locator('.tc-row:has([data-field="postpone"]) .tc-reading')).toHaveText("7 Aug");
+  await expect(page.locator('.tc-row:has([data-field="due"]) .tc-reading')).toHaveText("none");
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await callsTo(page, "create_tasks_from_messages")).map((a) => a.postpone)).toEqual([
-    "2026-08-20",
-  ]);
-  await expect(page.locator("#status")).toContainText('created task "Message #0" for 2026-08-20');
+  await expect
+    .poll(async () => callsTo(page, "create_tasks_from_messages"))
+    .toEqual([{ messages: [0], postpone: "2026-08-07", due: null, title: null, tags: [] }]);
+  await expect(page.locator("#status")).toContainText('created task "Message #0" for 2026-08-07');
   expect(await callsTo(page, "stage_action")).toHaveLength(0);
 });
 
-test("Ctrl-T's picker switches to a due date with Ctrl-E, and the task is made due that day", async ({ page }) => {
-  await page.goto("/harness.html?tasks=1");
+test("the card takes a title, tags and both dates from the keyboard, and one Enter makes the task", async ({ page }) => {
+  await page.goto("/harness.html?tasks=1&mailtags=1");
   await page.locator('#folders .sb-row[title="Archive"]').click();
   await expect(cursorSubject(page)).toHaveText("Message #0");
   await page.locator("#list").focus();
-
+  // Message #1 is the Boss's, and so tagged `work` by that rule.
+  await page.keyboard.press("j");
+  await expect(cursorSubject(page)).toHaveText("Message #1");
   await page.keyboard.press("Control+t");
-  await expect(page.locator(".dp-title")).toHaveText("Postpone until");
-  await expect(page.locator(".dp-foot")).toContainText("due");
-  await page.keyboard.press("Control+e");
-  await expect(page.locator(".dp-title")).toHaveText("Due");
-  await expect(page.locator(".dp-foot")).toContainText("postpone until");
-  // Switched back and forth, it lands where it started; once more, on Due.
-  await page.keyboard.press("Control+e");
-  await expect(page.locator(".dp-title")).toHaveText("Postpone until");
-  await page.keyboard.press("Control+e");
-  await page.locator(".dp-input").fill("thu");
-  await expect(page.locator(".dp-list li").first()).toContainText("20 Aug");
+
+  // The title is selected: typing replaces it.
+  await page.keyboard.type("Answer the boss");
+  // Tab to the tags, which start with the message's own.
+  await page.keyboard.press("Tab");
+  await expect(page.locator('[data-field="tags"]')).toBeFocused();
+  await expect(page.locator(".tc-chips .tk-tag")).toHaveText(["work×"]);
+  // A name is completed from the tags there are; Enter takes it, and the card stays.
+  await page.keyboard.type("ho");
+  await expect(page.locator(".tc-offer li")).toHaveText(["home", "New tag “ho”"]);
+  await expect(page.locator(".dp-foot")).toContainText("add tag");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".tc-chips .tk-tag")).toHaveText(["work×", "home×"]);
+  await expect(page.locator(".tc")).toBeVisible();
+  // A new name, ended with a comma; Backspace on the empty field takes the last one off.
+  await page.keyboard.type("later,");
+  await expect(page.locator(".tc-chips .tk-tag")).toHaveText(["work×", "home×", "later×"]);
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".tc-chips .tk-tag")).toHaveText(["work×", "home×"]);
+
+  // The dates are typed and read as in the date picker; one that cannot be read holds the card back.
+  await page.keyboard.press("Tab");
+  await expect(page.locator('[data-field="postpone"]')).toBeFocused();
+  await page.keyboard.type("zzz");
+  const postponed = page.locator('.tc-row:has([data-field="postpone"])');
+  await expect(postponed.locator(".tc-reading")).toHaveText("no such date");
+  await expect(postponed).toHaveClass(/invalid/);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  expect(await callsTo(page, "create_tasks_from_messages")).toHaveLength(0);
+  await expect(page.locator('[data-field="postpone"]')).toBeFocused();
+  await page.locator('[data-field="postpone"]').fill("");
+  await expect(postponed.locator(".tc-reading")).toHaveText("none");
+  await page.keyboard.press("Tab");
+  // Typed and entered in one motion: the date is read before the task is made.
+  await page.keyboard.type("thu");
   await page.keyboard.press("Enter");
   await expect
-    .poll(async () => (await callsTo(page, "create_tasks_from_messages")).map((a) => [a.postpone, a.due]))
-    .toEqual([[null, "2026-08-20"]]);
-  await expect(page.locator("#status")).toContainText('created task "Message #0" due 2026-08-20');
+    .poll(async () => callsTo(page, "create_tasks_from_messages"))
+    .toEqual([{ messages: [1], postpone: null, due: "2026-08-20", title: "Answer the boss", tags: ["work", "home"] }]);
+  await expect(page.locator(".dp")).toHaveCount(0);
+  await expect(page.locator("#status")).toContainText('created task "Answer the boss" due 2026-08-20');
+});
+
+test("the card for several messages leaves each its subject and its tags unless tags are set", async ({ page }) => {
+  await page.goto("/harness.html?tasks=1&mailtags=1");
+  await page.locator('#folders .sb-row[title="Archive"]').click();
+  await expect(cursorSubject(page)).toHaveText("Message #0");
+  await page.locator("#list").focus();
+  await page.keyboard.press("Shift+J");
+  await page.keyboard.press("Control+t");
+  await expect(page.locator(".tc .dp-title")).toHaveText("New tasks from 2 messages");
+  await expect(page.locator(".tc-note")).toHaveText("each task is titled by its message");
+  await expect(page.locator('[data-field="tags"]')).toBeFocused();
+  await expect(page.locator('[data-field="tags"]')).toHaveAttribute("placeholder", /each message's own/);
+  await page.keyboard.press("Meta+Enter");
+  await expect
+    .poll(async () => callsTo(page, "create_tasks_from_messages"))
+    .toEqual([{ messages: [0, 1], postpone: "2026-08-07", due: null, title: null, tags: null }]);
+});
+
+test("mail shows the tags of its rules and those put on it by hand, and # and g# put one on and take it off", async ({ page }) => {
+  await page.goto("/harness.html?tasks=1&mailtags=1");
+  await page.locator('#folders .sb-row[title="Archive"]').click();
+  await expect(cursorSubject(page)).toHaveText("Message #0");
+  const tagsOf = (n: number) => page.locator(`#list .rows .row[data-msg="${n}"] .labels .tk-tag`);
+  // By the Boss rule, and by hand.
+  await expect(tagsOf(1)).toHaveText(["work"]);
+  await expect(tagsOf(2)).toHaveText(["Urgent"]);
+  await expect(tagsOf(0)).toHaveCount(0);
+
+  await page.locator("#list").focus();
+  await page.keyboard.press("#");
+  await expect(page.locator(".dp-title")).toHaveText("Tag message");
+  await page.locator(".dp-input").fill("hom");
+  await page.keyboard.press("Enter");
+  await expect(tagsOf(0)).toHaveText(["home"]);
+  await expect
+    .poll(async () => callsTo(page, "tag_messages"))
+    .toEqual([{ account: "Work", folder: "Archive", uids: [0], tag: "home", add: true, undo: "tag 1 message" }]);
+  await expect(page.locator("#status")).toContainText("tagged 1 message home");
+
+  // The one tag put on by hand comes off without a question.
+  await page.keyboard.press("g");
+  await page.keyboard.press("#");
+  await expect(tagsOf(0)).toHaveCount(0);
+  await expect
+    .poll(async () => (await callsTo(page, "tag_messages")).at(-1))
+    .toMatchObject({ uids: [0], tag: "home", add: false });
+
+  // A rule's tag is the rule's: there is nothing to take off by hand.
+  await page.keyboard.press("j");
+  await page.keyboard.press("g");
+  await page.keyboard.press("#");
+  await expect(page.locator("#status")).toContainText("highlight rules");
+  await expect(tagsOf(1)).toHaveText(["work"]);
 });
 
 test("R reads what is typed as a rule, beyond the usual ones it lists", async ({ page }) => {

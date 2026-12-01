@@ -1016,8 +1016,8 @@ A task can be asked for on a message before it is sent, to follow it up: the
 compose window takes a date, and once the message is sent a task linked to it
 is made, titled from the subject (after subject munging) and postponed to
 that date. From the message list and the detail view, the `postpone` form of
-`create-task-from-message` asks for the date the same way before making its
-tasks (§6.1).
+`create-task-from-message` asks before making its tasks (§6.1), on the card
+of §33.
 
 - The link is the message as sent: its `Message-ID` is chosen before it goes
   out, so the task links what the recipients received. The cached folder is
@@ -1277,3 +1277,33 @@ Rules:
   is typed narrows them from its first letter.
 - An export (§20) carries the series as `recurrence.series`, in the header's
   form.
+
+## 33. Tags on mail, and the card a task is made on
+
+Mail has tags, and a task made from a message (§6.1) starts with them.
+
+- A tag on mail is a **name**; it is the task tag (§7) of that name, whatever
+  the case. A message shows its tags in that tag's colour. Making a task from
+  the message resolves each name to the registry's tag, and makes the tag
+  where there is none.
+- A highlight rule's `tags` gives them to every message the rule matches.
+  They are worked out when the message is shown or a task is made of it, and
+  stored nowhere.
+- A tag put on by hand (`tag-message`) is an IMAP keyword on the message:
+  `OrbTag_` and the name's UTF-8, letters, digits and `-` as they are and
+  every other byte as `_` and two hex digits. It syncs as a flag does, moves
+  with the message, and is undone like a flag. Putting on a tag the message
+  carries under another case does nothing, and taking one off takes off every
+  keyword of that name. `untag-message` takes off only what was put on by
+  hand.
+- `create-task-from-message postpone` asks on a **card** before it makes
+  anything: title, tags, postpone date, due date, filled in with what the
+  plain command would have made (the subject after munging, the message's
+  tags, today, no due date). One Enter makes the task; dismissing the card
+  makes none and stops a chain.
+- The card's dates are typed and read as in the date picker (§12); an empty
+  field is no date, and one that cannot be read holds the card back.
+- For several messages the card sets the dates of all the tasks. Each task
+  keeps its message's subject as its title, and its message's tags unless the
+  card's tags were changed, which then are the tags of every task.
+
