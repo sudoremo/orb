@@ -1,5 +1,5 @@
 import { restoreScrolls, scrollsIn, type Scrolls } from "./scrollkeep";
-import { WaitingThread, chatListMarkup, chatSectionActive, chatSelected, chatTodaySection, inChatView, roomAlone } from "./chat";
+import { WaitingThread, chatAnswered, chatListMarkup, chatSectionActive, chatSelected, chatTodaySection, inChatView, roomAlone } from "./chat";
 import { todayMixed } from "./layout";
 import { isConversationRow } from "./conversation";
 import { TimelineKind, placeTimeline, placedBetween, timelineAt, timelineKind, timelineTotal } from "./mixed";
@@ -608,6 +608,7 @@ function fillChatRow(node: RowNode, row: WaitingThread, index: number): void {
   if (cursor) cls += " cursor";
   if (selected) cls += " selected";
   if (row.unread) cls += " unread";
+  if (chatAnswered(row)) cls += " answered";
   if (node.el.className !== cls) node.el.className = cls;
   const aria = String(cursor || selected);
   if (node.el.getAttribute("aria-selected") !== aria) node.el.setAttribute("aria-selected", aria);

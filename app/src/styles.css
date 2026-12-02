@@ -1286,6 +1286,11 @@ span.sb-glyph {
   opacity: 0.45;
 }
 
+/* The thread just answered, in Waiting or Today until the cursor goes on. */
+.chat-row.answered > :not(.status) {
+  opacity: 0.5;
+}
+
 .sb-fold {
   display: flex;
   margin-left: -2px;

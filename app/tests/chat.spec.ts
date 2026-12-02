@@ -118,7 +118,7 @@ test("the threads beside the cursor are read ahead, and moving onto one shows it
   await expect(page.locator("#reader .cv-t")).toHaveText("Customer cannot sign in after the update");
 });
 
-test("r writes in the thread, Enter sends, and the thread leaves Waiting", async ({ page }) => {
+test("r writes in the thread, Enter sends, and the answered thread stays until the cursor goes on", async ({ page }) => {
   await openWaiting(page);
   await page.keyboard.press("j");
   await expect(page.locator("#reader .cv-t")).toHaveText("Release 0.9 — what is still missing?");
@@ -138,8 +138,94 @@ test("r writes in the thread, Enter sends, and the thread leaves Waiting", async
     text: "Renewing the certificate now.\nBack in ten.",
     alsoInRoom: false,
   });
-  await expect(page.locator("#list .chat-row")).toHaveCount(2);
+  // Answered, the thread waits no longer, but stays under the cursor, greyed,
+  // with the composer ready for a second message.
+  const answered = page.locator("#list .chat-row.answered");
+  await expect(answered).toHaveCount(1);
+  await expect(answered).toHaveClass(/cursor/);
+  await expect(answered).toContainText("Release 0.9");
+  await expect(page.locator("#list .chat-row")).toHaveCount(3);
+  await expect(page.locator("#reader .cv-t")).toHaveText("Release 0.9 — what is still missing?");
+  await expect(page.locator("#reader .cc-field")).toBeFocused();
+  await page.keyboard.type("And done.");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => callsTo(page, "chat_send")).toHaveLength(2);
+  await expect(answered).toHaveCount(1);
+  // Esc gives the keys back to the list and leaves the row; moving on takes it away.
+  await page.keyboard.press("Escape");
   await expect(page.locator("#reader .cc-field")).not.toBeFocused();
+  await expect(answered).toHaveCount(1);
+  await page.keyboard.press("k");
+  await expect(page.locator("#list .chat-row")).toHaveCount(2);
+  await expect(answered).toHaveCount(0);
+  await expect(page.locator("#list .chat-row.cursor")).toHaveCount(1);
+  await expect(page.locator("#list .chat-row").first()).toHaveClass(/cursor/);
+});
+
+test("a on the answered thread takes it from the list, with nothing to mark done", async ({ page }) => {
+  await openWaiting(page);
+  await page.keyboard.press("j");
+  await expect(page.locator("#reader .cv-t")).toHaveText("Release 0.9 — what is still missing?");
+  await page.keyboard.press("r");
+  await expect(page.locator("#reader .cc-field")).toBeFocused();
+  await page.keyboard.type("On it.");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#list .chat-row.answered")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("a");
+  await expect(page.locator("#list .chat-row")).toHaveCount(2);
+  await expect(page.locator("#list .chat-row.answered")).toHaveCount(0);
+  expect(await callsTo(page, "chat_done")).toHaveLength(0);
+});
+
+test("a thread answered in Today stays until the cursor goes on, and is not counted as waiting", async ({ page }) => {
+  await page.goto("/harness.html?tasks=1&chat=1");
+  await page.waitForFunction(() => (window as any).__mock?.answered?.includes("sync_all"));
+  await page.locator("#list").focus();
+  await page.keyboard.press("z");
+  await page.keyboard.press("w");
+  const rows = page.locator("#list .ch-section .ch-row");
+  const count = page.locator("#list .ch-section-head .n").first();
+  await rows.first().waitFor();
+  const before = await rows.count();
+  await expect(count).toHaveText(String(before));
+  await rows.filter({ hasText: "Release 0.9" }).dblclick();
+  await expect(page.locator("#reader .cc-field")).toBeFocused();
+  await page.keyboard.type("On it.");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => callsTo(page, "chat_send")).toHaveLength(1);
+  await expect(page.locator("#list .ch-row.answered")).toContainText("Release 0.9");
+  await expect(rows).toHaveCount(before);
+  await expect(count).toHaveText(String(before - 1));
+  await expect(page.locator("#reader .cc-field")).toBeFocused();
+  // A click on a task leaves the thread, and the section lets it go.
+  await page.locator("#list [data-task]").first().click();
+  await expect(rows).toHaveCount(before - 1);
+  await expect(page.locator("#list .ch-row.answered")).toHaveCount(0);
+  await page.evaluate(() => localStorage.clear());
+});
+
+test("a thread answered on Today's timeline stays until the cursor goes on", async ({ page }) => {
+  await page.goto("/harness.html?tasks=1&chat=1&reading=1&spread=1");
+  await page.waitForFunction(() => (window as any).__mock?.answered?.includes("sync_all"));
+  await page.locator("#list").focus();
+  for (const key of ["z", "w", "z", "r", "z", "x"]) await page.keyboard.press(key);
+  const rows = page.locator("#list.today-mixed .rows .row.chat-row");
+  await rows.first().waitFor();
+  const before = await rows.count();
+  await rows.filter({ hasText: "Release 0.9" }).dblclick();
+  await expect(page.locator("#reader .cc-field")).toBeFocused();
+  await page.keyboard.type("On it.");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => callsTo(page, "chat_send")).toHaveLength(1);
+  await expect(page.locator("#list .chat-row.answered.cursor")).toContainText("Release 0.9");
+  await expect(rows).toHaveCount(before);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("j");
+  await expect(rows).toHaveCount(before - 1);
+  await expect(page.locator("#list .chat-row.answered")).toHaveCount(0);
+  await expect(page.locator("#list .rows .row.cursor")).toHaveCount(1);
+  await page.evaluate(() => localStorage.clear());
 });
 
 test("in a room the composer keeps the keyboard after sending, for the next message", async ({ page }) => {
@@ -761,7 +847,11 @@ test("a pasted file goes with the message, and a draft survives a restart", asyn
   expect(atob(sent.files[0].data_base64)).toBe("png bytes");
   await expect(page.locator("#status")).toContainText("Sent");
 
-  // Answered, the thread has left Waiting, and the cursor is on the next.
+  // Answered, the thread stays until the cursor goes on to the next.
+  await expect(page.locator("#list .chat-row.answered.cursor")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("j");
+  await expect(page.locator("#list .chat-row.answered")).toHaveCount(0);
   await expect(page.locator("#reader .cv-t")).toContainText("Release 0.9");
   await expect(page.locator("#reader .cc-field")).not.toBeFocused();
   await page.keyboard.press("r");

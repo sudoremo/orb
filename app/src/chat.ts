@@ -330,6 +330,8 @@ export async function loadWaiting(): Promise<void> {
   }
   rows = narrowed(rows);
   const current = cursorThread();
+  if (rid) answered = null;
+  else rows = withAnswered(rows, current);
   state.chat.rows = rows;
   if (current) {
     const at = rows.findIndex((r) => r.rid === current.rid && r.thread === current.thread);
@@ -339,6 +341,42 @@ export async function loadWaiting(): Promise<void> {
   // A thread that left Waiting leaves the selection with it.
   const keys = new Set(rows.map(rowKey));
   for (const key of state.chat.selected) if (!keys.has(key)) state.chat.selected.delete(key);
+}
+
+/**
+ * The thread just answered in Waiting or in Today, and the row it had: it
+ * waits no longer, but stays in the list for as long as the cursor is on it.
+ */
+let answered: { row: WaitingThread; at: number } | null = null;
+
+/** Whether a row is the answered thread, kept though it does not wait. */
+export const chatAnswered = (row: WaitingThread): boolean => !row.waits && !!answered && rowKey(answered.row) === rowKey(row);
+
+/** How many of the rows wait: all but the answered one. */
+export function chatWaitingShown(): number {
+  return state.chat.rows.filter((r) => !chatAnswered(r)).length;
+}
+
+/** The waiting rows, with the answered thread where it was while the cursor is still on it. */
+function withAnswered(rows: WaitingThread[], cursor: WaitingThread | undefined): WaitingThread[] {
+  if (!answered) return rows;
+  const key = rowKey(answered.row);
+  if (!chatActive() || !cursor || rowKey(cursor) !== key) {
+    answered = null;
+    return rows;
+  }
+  // Somebody wrote again, or the answer has not reached Waiting yet.
+  if (rows.some((r) => rowKey(r) === key)) return rows;
+  const at = Math.min(answered.at, rows.length);
+  return [...rows.slice(0, at), answered.row, ...rows.slice(at)];
+}
+
+/** The cursor went on from the answered thread, which leaves the list. */
+async function letAnsweredGo(): Promise<void> {
+  const row = cursorThread();
+  if (!answered || (row && rowKey(row) === rowKey(answered.row))) return;
+  await loadWaiting();
+  if (todayMixed()) await (await import("./mixed")).placeTimeline();
 }
 
 async function views() {
@@ -360,6 +398,7 @@ export async function openChat(): Promise<void> {
   state.info = null;
   state.chat.view = "waiting";
   state.chat.room = null;
+  answered = null;
   state.sidebarCursor = chatEntryIndex();
   syncSearchBox();
   (await import("./filter")).syncFilterToView();
@@ -400,6 +439,7 @@ export function leaveChat(): void {
   state.chat.view = null;
   state.chat.room = null;
   state.chat.rows = state.chat.waiting;
+  answered = null;
   state.chat.conversation = null;
   state.chat.composing = false;
 }
@@ -732,6 +772,7 @@ async function moveCursor(to: number, redraw = false, follow = true): Promise<vo
   // The keys are chat's in the reader too, so the cursor can leave a thread
   // from under a panel: the reader then shows the thread it went to.
   state.info = null;
+  await letAnsweredGo();
   await redrawRows();
   if (follow) void followChatCursor();
 }
@@ -779,7 +820,7 @@ function chatRow(row: WaitingThread, index: number, inToday = false): string {
   // A room lists threads that do not wait too: the arrow marks those whose
   // newest message is yours.
   const mark = row.waits ? (row.mention ? "@" : row.unread ? "N" : "") : row.mine_last ? "r" : "";
-  const cls = ["row", "chat-row", inToday && "ch-row", row.unread && "unread", row.waits && row.muted && "muted", cursor && "cursor", selected && "selected"].filter(Boolean).join(" ");
+  const cls = ["row", "chat-row", inToday && "ch-row", row.unread && "unread", row.waits && row.muted && "muted", chatAnswered(row) && "answered", cursor && "cursor", selected && "selected"].filter(Boolean).join(" ");
   const text = row.title
     ? `<span class="text">${escape(row.title)}</span>${row.replies ? `<span class="thread">${row.replies}</span>` : ""}<span class="snip">${escape(row.preview)}</span>`
     : `<span class="text">${escape(row.preview)}</span>`;
@@ -818,7 +859,7 @@ function chatSectionMarkup(): string {
   const beyond = state.chat.rows.length - shown.length;
   const rows = shown.length > 0 ? shown.map((r, i) => chatRow(r, i, true)).join("") : `<div class="empty">Nothing waits</div>`;
   return `<div class="ch-section">
-      <div class="sec ch-section-head"><span class="sec-t"><span class="lbl">Chat</span><span class="n">${state.chat.rows.length}</span><span class="n">waiting</span></span></div>
+      <div class="sec ch-section-head"><span class="sec-t"><span class="lbl">Chat</span><span class="n">${chatWaitingShown()}</span><span class="n">waiting</span></span></div>
       <div class="chat-list ch-list" role="listbox" aria-label="Chat: waiting">${rows}</div>${
         beyond > 0 ? `<button type="button" class="tk-more" data-chat-more>${beyond} more waiting in Chat</button>` : ""
       }
@@ -863,6 +904,7 @@ export async function moveChatSectionCursor(to: number): Promise<void> {
     const { cancelMarkRead } = await import("./actions");
     cancelMarkRead();
   }
+  await letAnsweredGo();
   paintChatSection();
   if (todayMixed()) {
     const { scrollCursorIntoView } = await import("./actions");
@@ -1312,9 +1354,14 @@ function saveDraft(): void {
 
 /**
  * The reader shows something other than chat: the composer went with the
- * conversation, so a thread shown again leaves the keyboard with the list.
+ * conversation, so a thread shown again leaves the keyboard with the list,
+ * and the answered thread leaves it.
  */
 export function composerGone(): void {
+  if (answered) {
+    answered = null;
+    void refreshChat();
+  }
   if (!state.chat.composing) return;
   saveDraft();
   state.chat.composing = false;
@@ -1750,9 +1797,13 @@ async function sendDraft(): Promise<void> {
   }
   state.chat.alsoInRoom = false;
   state.chat.replyTo = null;
+  if (row && state.chat.view !== "room" && rowKey(row) === keyOf(rid, timeline)) {
+    answered = { row: { ...row, waits: false, mine_last: true, unread: false, mention: false }, at: state.chat.cursor };
+  }
   await refreshChat();
-  // In a room the conversation stays, ready for the next message; in Waiting
-  // and Today the answer takes the thread away, and the keyboard goes back.
+  // The conversation stays, ready for the next message: in a room as one of
+  // its threads, in Waiting and Today as the answered one until the cursor
+  // goes on. Gone all the same, it gives the keyboard back.
   const now = cursorThread();
   if (chatActive() && now && keyOf(now.rid, now.thread) === keyOf(rid, timeline)) await startReply();
   else await leaveComposer();
@@ -1898,7 +1949,18 @@ async function deleteMessage(id: string): Promise<void> {
 
 /** Done for the selected threads, or the cursor's: out of Waiting until someone writes again. */
 async function markDone(): Promise<void> {
-  const rows = chatTargets();
+  const targets = chatTargets();
+  // The answered thread waits no longer: done only takes it from the list.
+  const rows = targets.filter((r) => !chatAnswered(r));
+  if (rows.length < targets.length) {
+    answered = null;
+    if (rows.length === 0) {
+      state.chat.selected.clear();
+      state.chat.anchor = null;
+      await refreshChat();
+      return;
+    }
+  }
   if (rows.length === 0) return;
   const { groupUndo, offerUndo } = await import("./moving");
   const name = (row: WaitingThread) => row.title ?? roomName(row.room);

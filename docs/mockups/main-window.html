@@ -659,6 +659,8 @@
      and the thread's first message where the subject goes, the newest message as the snippet. */
   .rm { font-size: 11.5px; color: var(--fg3); margin-right: 8px; }
   .row.chat .c-from .nm { max-width: none; }
+  /* The thread just answered: it waits no longer, and stays until the cursor goes on. */
+  .row.chat.answered > :not(.c-st) { opacity: .5; }
   .c-st i.s1[data-g="@"] { display: block; color: var(--accent); font: 700 12px var(--mono); }
   .c-st i.s1[data-g="@"]::before { content: "@"; }
   .sbi .pr { width: 15px; display: flex; justify-content: center; flex: none; }
@@ -1402,7 +1404,7 @@ const GROUPS = [
   ['Mail', [['inbox', 'Inbox'], ['reading', 'Reading'], ['threads', 'Threads'], ['conversation', 'Conversation'], ['suspect', 'Suspect mail'], ['outbox', 'Outbox'], ['max', 'Maximized'], ['command', 'Command'], ['palette', 'Palette'], ['focus', 'Focus'], ['item', 'Message window'], ['compose', 'Compose'], ['compose-drag', 'Compose: drag']]],
   ['Search', [['search-typing', 'Field'], ['search', 'Results'], ['search-tasks', 'Tasks'], ['search-scope', 'Scope']]],
   ['Tasks', [['task', 'Task'], ['upcoming', 'Upcoming'], ['by-tag', 'By tag'], ['due-first', 'Due first'], ['tasks', 'Tasks window'], ['tasks-narrow', 'Narrow'], ['merge', 'Merge'], ['iphone-setup', 'Set up iPhone']]],
-  ['Chat', [['chat', 'Waiting'], ['chat-reply', 'Reply'], ['chat-room', 'Room'], ['chat-window', 'Window'], ['chat-signin', 'Sign-in']]],
+  ['Chat', [['chat', 'Waiting'], ['chat-reply', 'Reply'], ['chat-answered', 'Answered'], ['chat-room', 'Room'], ['chat-window', 'Window'], ['chat-signin', 'Sign-in']]],
   ['Templates', [['tpl-pick', 'Picker'], ['tpl-fill', 'Fill in'], ['tpl-send', 'Send check'], ['tpl-save', 'Save as template']]],
 ];
 const LOOKS = ['hybrid', 'terminal'];
@@ -1480,7 +1482,7 @@ function pins(on, empty) {
   return item('sun', 'Today', { n: empty ? '' : unread(3), on: on === 'today', cls: 'today', lead: key(1, 'sun') })
     + item('inbox', 'Personal', { n: empty ? '' : unread(12), staged: empty ? '' : '2', data: true, lead: key(2, 'inbox') })
     + item('inbox', 'Work', { n: unread(4), data: true, lead: key(3, 'inbox') })
-    + item('chat', 'Waiting', { n: S.s === 'chat-signin' ? '' : unread(6), on: ['chat', 'chat-reply', 'chat-signin'].includes(on), lead: key(4, 'chat') })
+    + item('chat', 'Waiting', { n: S.s === 'chat-signin' ? '' : unread(6), on: ['chat', 'chat-reply', 'chat-answered', 'chat-signin'].includes(on), lead: key(4, 'chat') })
     + item('user', 'Lukas Meier', { lead: key(5, 'user') });
 }
 
@@ -1557,7 +1559,7 @@ function chatRow(c, cursor, kind) {
   if (c.att) meta.push(`<span class="only-h">${ic('clip')}</span>`);
   const text = c.title ? `<span class="s">${c.title}</span>${c.n ? `<span class="thr">${c.n}</span>` : ''}<span class="snip">${c.snip}</span>`
     : `<span class="s">${c.snip}</span>`;
-  const cls = ['row', 'chat', c.unread && 'unread', cursor && 'cursor'].filter(Boolean).join(' ');
+  const cls = ['row', 'chat', c.unread && 'unread', c.answered && 'answered', cursor && 'cursor'].filter(Boolean).join(' ');
   return `<div class="${cls}">
     <span class="c-st"><i class="s1" data-g="${s1}"></i><i data-g="${c.att ? '+' : ''}"></i></span>
     ${kindCell(kind)}<span class="c-from"><span class="nm">${c.who}</span></span>
@@ -1656,6 +1658,7 @@ function list() {
   if (c === 'empty') return emptyView();
   if (c === 'chat-signin') return signinView();
   if (c === 'chat-room') return ROOM.map((r, i) => chatRow(r, i === 1)).join('');
+  if (c === 'chat-answered') return CHATS.map((r, i) => chatRow(i === 1 ? { ...r, answered: 1, unread: 0, mention: 0, replied: 1 } : r, i === 1)).join('');
   if (chat()) return CHATS.map((r, i) => chatRow(r, i === 1)).join('');
   const taskCursor = S.s === 'task';
   const readingCursor = S.s === 'today-reading';
@@ -1712,7 +1715,7 @@ function cm(who, time, html, { cont = false, me = false, extra = '', tools = fal
 
 /* The thread Sara is waiting on. Opening it marks nothing read in Rocket.Chat. */
 function chatThread({ full = false } = {}) {
-  const writing = S.s === 'chat-reply';
+  const writing = S.s === 'chat-reply' || S.s === 'chat-answered';
   const earlier = full
     ? cm('Lukas Meier', '09:12', 'Release 0.9 — what is still missing? I see three open items: notarisation, the migration notice and the README pass.')
       + cm('Daniel Rossi', '09:30', 'I can take the migration notice.')
@@ -1966,6 +1969,7 @@ STATUS.suspect = ['MAIL', '', '4/249', true];
 STATUS.outbox = ['MAIL', '', '1/249', false];
 STATUS.chat = ['CHAT', `<kbd>r</kbd> ${lbl('reply')} · <kbd>t</kbd> ${lbl('task')} · <kbd>a</kbd> ${lbl('done')} · ${lbl('still unread in Rocket.Chat')}`, '2/6', false];
 STATUS['chat-reply'] = ['INSERT', `<kbd>↩</kbd> ${lbl('send')} · <kbd>⇧↩</kbd> ${lbl('new line')} · <kbd>Tab</kbd> ${lbl('complete')} · <kbd>esc</kbd> ${lbl('keep the draft')}`, '', false];
+STATUS['chat-answered'] = STATUS['chat-reply'];
 STATUS['chat-room'] = ['CHAT', `<kbd>r</kbd> ${lbl('reply in the thread')} · <kbd>c</kbd> ${lbl('write to the room')}`, '2/23', false];
 STATUS['chat-window'] = ['CHAT', `Thread “IMAP IDLE on Exchange” done <kbd>⌘Z</kbd>`, '2/6', false];
 STATUS['chat-signin'] = ['CHAT', '', '', false];
@@ -2348,6 +2352,7 @@ const STATE_NOTES = {
   item: 'A double-click on a message or a task opens it in a window of its own, beside the list it came from; double-clicking it again brings that window forward. The reader alone, under a toolbar that says where the message lives; every key of the reader works on it, and the window closes once the message is filed, deleted or moved. A task’s window is the same, with the task detail; it closes once the task is trashed.',
   chat: 'Proposal: Rocket.Chat as a third source beside mail and tasks, in a Chat group under the accounts. Waiting lists one row per thread that waits for you, newest first: any thread, in any room you are in, whose newest message is someone else’s — except in rooms the config sets to waiting: false. A direct message’s or a room’s timeline outside any thread counts as one thread. The row is a mail row: the newest author, the room, the thread’s first message as its title, the newest message as the snippet; @ marks a mention. A thread leaves Waiting once its newest message is yours, wherever you wrote it, or with a (done) or t; a new message from someone else brings it back, with its task mark. A task is made from one message, not from the conversation: t in the list takes the newest message, t in the conversation the message under the cursor, and that message carries the task as a chip. Reading a thread in Orb marks nothing read in Rocket.Chat; replying, done and a task mark it read there too, so the phone stops nagging. The reader is the conversation, oldest first and ending at the newest, earlier replies folded, a New line above what came since you last wrote. Today, the Inbox and the task views are unchanged.',
   'chat-reply': 'r gives the composer the keyboard. Enter sends, Shift-Enter starts a new line; @ completes people, : emoji, # rooms, Tab takes the choice. Files come from ⌘U, a paste or a drop, as chips above the text. “Also send to #orb-dev” is Rocket.Chat’s own switch for a thread reply that should show in the room too. Esc gives the keyboard back to the list and keeps the draft with the thread, on this Mac, until it is sent. ↑ in an empty composer edits your last message.',
+  'chat-answered': 'A thread answered in Waiting or Today waits no longer: the counts drop at once. Its row stays where it was, greyed and with the reply arrow, and the composer keeps the keyboard for a second message. Esc gives the keys back to the list; moving the cursor on, or a, takes the row away.',
   'chat-room': 'A room opened from the sidebar lists its threads in the same rows, newest activity first. The first row is the room itself — what was written outside any thread — and c writes there; r replies in the thread under the cursor. Threads you replied to last carry the reply arrow; threads that do not wait for you are not bold. Direct and Channels stay folded until wanted, with a count of what waits in them; a room the config sets to waiting: false is listed and counted but never waits, and one set to notify: false waits without a notification. A room muted with zq (here #support, until 17:00) carries a struck-out bell, and its count turns grey: its threads wait in the room alone, out of Waiting, Today and the notifications, until the mute ends or someone names you or calls the room with @here. Its threads are not counted in Channels.',
   'chat-window': 'Proposal: Window ▸ Chat Window (open-chat-window) opens chat on a screen of its own, the way the Tasks window does for tasks, and remembers its frame. Its sidebar is the chat group unfolded: Waiting, the people you write with and their presence, the channels. The list is narrow, so each row takes two lines, the preview on the second. The conversation has the height to show more of the thread. Both windows show the same Waiting: done in one is done in the other.',
   'chat-signin': 'Before the first sign-in, and when the server has ended the session. The server signs in through single sign-on (OAuth), which its REST API does not take directly, so Orb opens the server’s own sign-in page in a window, takes the session token it hands the web client, and keeps it in the Keychain. Mail and tasks are not affected; the status line says chat is signed out.',

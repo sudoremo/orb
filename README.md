@@ -2400,9 +2400,10 @@ offered. Rocket.Chat does not let a room's last owner leave it.
 `r`, `i` or `Enter` on a thread put the keyboard in the composer. `Enter` or
 `⌘Enter` sends, `Shift-Enter` starts a new line, `Esc` gives the keyboard
 back to the list and keeps what was typed for that thread until it is sent,
-across a restart too. In a room the composer keeps the keyboard for the next
-message; in Waiting and Today the answered thread leaves and the keyboard
-goes back to the list. `↑` in an empty composer edits your last message; the
+across a restart too. After sending, the composer keeps the keyboard for the
+next message. In Waiting and Today the answered thread waits no longer and
+the counts drop at once, but its row stays, greyed, for as long as the cursor
+is on it: moving on, or `a`, takes it from the list. `↑` in an empty composer edits your last message; the
 × beside *Editing your message* gives the edit up. A thread reply can also be
 shown in the room (the box beside Send, `chat-also-in-room`).
 
