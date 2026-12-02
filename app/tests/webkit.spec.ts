@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { chatFocusTests } from "./chatfocus";
 import { recipientDragTests } from "./recipients";
+import { mailSchemeTests } from "./mailschemes";
 import { stepRedrawTests } from "./stepredraw";
 
 // The app runs on WebKit, which differs from Chromium where it matters here:
@@ -66,3 +67,5 @@ recipientDragTests();
 chatFocusTests();
 
 stepRedrawTests();
+
+mailSchemeTests();

@@ -1500,7 +1500,8 @@ one. That choice holds until the config names a different look.
 
 In a dark window HTML mail is drawn dark as well; `toggle-dark-mail` shows the
 message as it came, and `appearance.dark_html_mail: false` leaves every
-message as it came. `⌘+`, `⌘-` and `⌘0` set the text size on this machine,
+message as it came. Either way a message is shown in its light appearance,
+even one that brings a dark one of its own. `⌘+`, `⌘-` and `⌘0` set the text size on this machine,
 in every window; `appearance.font_size` is what `⌘0` returns to, and
 `appearance.editor_font_size` gives Neovim in the compose window a size of its
 own that scales along. A click into an HTML message hands the keyboard straight

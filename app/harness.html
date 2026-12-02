@@ -1312,8 +1312,17 @@
                   `Body of message ${args.id}. See https://example.com/a?b=1&c=2 ` +
                   `or write to sender${args.id}@example.com. Also www.example.org.` +
                   (args.id === 5 ? "\n\n-- \nSender\nhttps://example.com/sender\n\nOn Monday, Me wrote:\n> earlier" : ""),
-                body_html:
-                  args.id % 4 === 0
+                // ?schemes=1: mail that says it supports a dark appearance and
+                // brings its own colours for one, as notification mail does.
+                body_html: new URLSearchParams(location.search).has("schemes")
+                  ? `<!DOCTYPE html><html><head><meta name="color-scheme" content="light dark">` +
+                    `<meta name="supported-color-schemes" content="light dark">` +
+                    `<style>a { color: rgb(9, 105, 218) } ` +
+                    `@media (prefers-color-scheme: dark) { a { color: rgb(88, 166, 255) } } ` +
+                    `@media screen and (prefers-color-scheme: light) { p { margin-left: 7px } }</style></head>` +
+                    `<body><p id="text">Text in the default colour</p>` +
+                    `<a id="link" href="https://example.com/pulls/8">#8</a></body></html>`
+                  : args.id % 4 === 0
                     ? `<!DOCTYPE html><html><head><style>@import url(http://127.0.0.1:9/x.css);</style></head>` +
                       `<body><p>HTML body of message ${args.id}</p>` +
                       `<img id="remote" src="http://127.0.0.1:9/pixel.png" alt="remote">` +

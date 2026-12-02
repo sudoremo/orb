@@ -1,4 +1,5 @@
 import { expect, Locator, Page, test } from "@playwright/test";
+import { mailSchemeTests } from "./mailschemes";
 import { stepRedrawTests } from "./stepredraw";
 
 /** Flip a switch in Today's View menu, and close the menu again. */
@@ -4506,3 +4507,5 @@ test("Set Up iPhone shows the code with whose password it holds, replaces an exp
 });
 
 stepRedrawTests();
+
+mailSchemeTests();

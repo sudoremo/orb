@@ -627,6 +627,21 @@ export function prepareHtml(
       hasRemote = true;
     }
   }
+  // Mail is drawn on paper, and made dark by inverting the frame. A message
+  // with a dark appearance of its own would turn its text white in a dark
+  // window: gone on paper, and black on dark once inverted. So it is held to
+  // its light one: what it declares is dropped, and what it asks about the
+  // reader's preference is answered here, before the browser can.
+  for (const scheme of doc.querySelectorAll('meta[name="color-scheme" i], meta[name="supported-color-schemes" i]')) {
+    scheme.remove();
+  }
+  for (const style of doc.querySelectorAll("style")) {
+    const css = style.textContent ?? "";
+    if (/prefers-color-scheme/i.test(css)) style.textContent = lightSchemeOnly(css);
+  }
+  for (const element of doc.querySelectorAll("style[media], link[media], source[media]")) {
+    element.setAttribute("media", lightSchemeOnly(element.getAttribute("media")!));
+  }
 
   const policy = [
     "default-src 'none'",
@@ -641,7 +656,9 @@ export function prepareHtml(
   // other mail clients use a sans-serif. Inherited from the root, so any
   // font the message sets, on any element, still wins.
   const defaults = doc.createElement("style");
-  defaults.textContent = 'html { font-family: -apple-system, "Helvetica Neue", Helvetica, sans-serif; }';
+  defaults.textContent =
+    'html { font-family: -apple-system, "Helvetica Neue", Helvetica, sans-serif; } ' +
+    "* { color-scheme: only light !important; }";
   doc.head.prepend(meta, defaults);
   if (dark) {
     // The frame is inverted whole to draw it dark; inverting the pictures
@@ -655,6 +672,16 @@ export function prepareHtml(
 
   const doctype = doc.doctype ? "<!DOCTYPE html>" : "";
   return { srcdoc: doctype + doc.documentElement.outerHTML, hasRemote };
+}
+/**
+ * A style sheet or media query as it reads to somebody who prefers a light
+ * appearance: a query for a dark one never matches, and one for a light one
+ * always does.
+ */
+function lightSchemeOnly(css: string): string {
+  return css
+    .replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, "(max-width: 0)")
+    .replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi, "(min-width: 0)");
 }
 /**
  * Whether a link in a message is one the shell opens: an absolute `http`,
