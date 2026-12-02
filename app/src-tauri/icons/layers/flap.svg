@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <defs><linearGradient id="flap" gradientUnits="userSpaceOnUse" x1="0" y1="328" x2="0" y2="566"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#f4f8ff"/><stop offset="1" stop-color="#d8e5fa"/></linearGradient></defs>
+  <path d="M212 392 Q212 328 276 328 H748 Q812 328 812 392 V398 L562 536 Q512 572 462 536 L212 398 Z" fill="url(#flap)"/>
+</svg>

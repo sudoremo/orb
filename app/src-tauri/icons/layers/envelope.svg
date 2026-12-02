@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f8ff"/><stop offset="1" stop-color="#cfe2ff"/></linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0b3aa8" flood-opacity=".22"/></filter>
+  </defs>
+  <g filter="url(#drop)"><path d="M212 392 Q212 328 276 328 H748 Q812 328 812 392 V664 Q812 728 748 728 H276 Q212 728 212 664 Z" fill="url(#paper)"/></g>
+  <path d="M236 706 L448 540 M788 706 L576 540" fill="none" stroke="#8fb3ef" stroke-opacity=".5" stroke-width="8" stroke-linecap="round"/>
+</svg>

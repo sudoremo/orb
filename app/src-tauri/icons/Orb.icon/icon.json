@@ -1,103 +1,60 @@
 {
   "fill": {
-    "linear-gradient": [
-      "srgb:0.18824,0.27843,0.62353,1.00000",
-      "srgb:0.04706,0.07451,0.25098,1.00000"
-    ],
-    "orientation": {
-      "start": {
-        "x": 0.5,
-        "y": 0
-      },
-      "stop": {
-        "x": 0.5,
-        "y": 1
-      }
-    }
+    "solid": "srgb:0.18431,0.52549,1.00000,1.00000"
   },
-  "fill-specializations": [
-    {
-      "appearance": "dark",
-      "value": {
-        "linear-gradient": [
-          "srgb:0.20392,0.20392,0.22745,1.00000",
-          "srgb:0.05098,0.05098,0.06275,1.00000"
-        ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
-      }
-    }
-  ],
   "groups": [
     {
-      "name": "Plane",
+      "name": "Flap",
       "layers": [
         {
           "glass": false,
-          "image-name": "fold.svg",
-          "name": "fold"
-        },
-        {
-          "glass": true,
-          "image-name": "plane.svg",
-          "name": "plane",
-          "fill-specializations": [
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            }
-          ]
+          "image-name": "flap.png",
+          "name": "flap"
         }
       ],
       "shadow": {
-        "kind": "neutral",
+        "kind": "none",
         "opacity": 0.5
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.3
+        "enabled": false,
+        "value": 0.5
       }
     },
     {
-      "name": "Planet",
+      "name": "Light",
       "layers": [
         {
-          "glass": true,
-          "image-name": "planet.svg",
-          "name": "planet",
-          "fill-specializations": [
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            }
-          ]
+          "glass": false,
+          "image-name": "light.png",
+          "name": "light"
         }
       ],
       "shadow": {
-        "kind": "layer-color",
+        "kind": "none",
         "opacity": 0.5
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.2
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Envelope",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "envelope.png",
+          "name": "envelope"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
       }
     },
     {
@@ -105,41 +62,8 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "trajectory.svg",
-          "name": "trajectory",
-          "fill-specializations": [
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            }
-          ]
-        },
-        {
-          "glass": false,
-          "image-name": "stars.svg",
-          "name": "stars",
-          "fill-specializations": [
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            }
-          ]
+          "image-name": "sky.png",
+          "name": "sky"
         }
       ],
       "shadow": {
