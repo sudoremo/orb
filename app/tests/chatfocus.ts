@@ -86,4 +86,23 @@ export function chatFocusTests(): void {
     await typesInComposer(page);
     await page.evaluate(() => localStorage.clear());
   });
+
+  test("a thread left for a task by a click, and clicked again, keeps the keys with the list", async ({ page }) => {
+    await boot(page, "tasks=1&chat=1");
+    await page.locator("#list").focus();
+    await page.keyboard.press("z");
+    await page.keyboard.press("w");
+    const release = page.locator("#list .ch-section .ch-row", { hasText: "Release 0.9" });
+    await release.dblclick();
+    await typesInComposer(page);
+    await page.locator("#list [data-task]").first().click();
+    await expect(composer(page)).toHaveCount(0);
+    await release.click();
+    await expect(page.locator("#reader .cv-t")).toHaveText("Release 0.9 — what is still missing?");
+    await expect(composer(page)).not.toBeFocused();
+    await page.keyboard.press("i");
+    await expect(composer(page)).toBeFocused();
+    await expect(composer(page)).toHaveValue("jk");
+    await page.evaluate(() => localStorage.clear());
+  });
 }

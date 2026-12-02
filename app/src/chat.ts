@@ -1310,6 +1310,16 @@ function saveDraft(): void {
   }
 }
 
+/**
+ * The reader shows something other than chat: the composer went with the
+ * conversation, so a thread shown again leaves the keyboard with the list.
+ */
+export function composerGone(): void {
+  if (!state.chat.composing) return;
+  saveDraft();
+  state.chat.composing = false;
+}
+
 function fit(): void {
   field.style.height = "auto";
   field.style.height = `${Math.min(field.scrollHeight, 200)}px`;

@@ -1,5 +1,5 @@
 import { restoreScrolls, scrollsIn } from "./scrollkeep";
-import { attachChatReader, chatActive, chatReaderMarkup } from "./chat";
+import { attachChatReader, chatActive, chatReaderMarkup, composerGone } from "./chat";
 import { cursorMessageId } from "./actions";
 import { renderTaskDetail, renderMessageTasks } from "./taskdetail";
 import { linkify, linkTarget, messageUrlId } from "./links";
@@ -107,6 +107,7 @@ export function renderReader(): void {
     attachChatReader();
     return;
   }
+  composerGone();
   const showingTask = taskSectionActive();
   el.reader.className =
     `pane${state.focus === "reader" ? " focused" : ""}` + (showingTask ? " task-detail" : "");
