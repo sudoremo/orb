@@ -64,6 +64,7 @@ The first release.
   `breaks_focus`, and chat rooms and people marked the same way, still get
   through, and what was held is announced afterwards. The picker asks for the
   mode and the time at once, and a band under the title bar says that a focus
-  runs.
+  runs. Its switch, or `zn`, narrows Today to what the focus lets through:
+  that mail and chat, the tasks being worked on, and no reading list.
 - An iPhone app for the tasks that shares the IMAP folder, with widgets, a
   share extension and reminders as notifications.

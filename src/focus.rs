@@ -11,6 +11,8 @@
 //! This module holds the modes, the session and the decisions; the database
 //! and the notifications are [`crate::ffi::OrbHandle`]'s.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::rules::Scalar;
@@ -54,6 +56,9 @@ pub struct FocusMode {
     pub notify: FocusNotify,
     pub badge: FocusBadge,
     pub chat: FocusChat,
+    /// Whether a focus in this mode starts with Today narrowed to what it
+    /// lets through; the window can switch that while the focus runs.
+    pub narrows_today: bool,
 }
 
 impl FocusMode {
@@ -74,7 +79,12 @@ impl FocusMode {
             FocusChat::Mentions => "chat for mentions",
             FocusChat::Off => "chat held",
         };
-        format!("{notify} · {badge} · {chat}")
+        let today = if self.narrows_today {
+            " · Today narrowed"
+        } else {
+            ""
+        };
+        format!("{notify} · {badge} · {chat}{today}")
     }
 
     /// Whether a chat thread is announced as it starts waiting: always in a
@@ -133,12 +143,14 @@ fn builtin_modes() -> Vec<FocusMode> {
             notify: FocusNotify::Off,
             badge: FocusBadge::Exceptions,
             chat: FocusChat::Off,
+            narrows_today: false,
         },
         FocusMode {
             name: "batched".to_string(),
             notify: FocusNotify::Every(30 * 60),
             badge: FocusBadge::Off,
             chat: FocusChat::Mentions,
+            narrows_today: false,
         },
     ]
 }
@@ -164,6 +176,7 @@ struct RawMode {
     notify: Option<Scalar>,
     badge: Option<Scalar>,
     chat: Option<Scalar>,
+    today: Option<Scalar>,
 }
 
 /// `modes` as the file lists them: the first is the default, and the picker
@@ -297,11 +310,23 @@ impl RawMode {
                 }
             },
         };
+        let narrows_today = match self.today.as_ref().map(|v| v.0.trim().to_lowercase()) {
+            None => false,
+            Some(text) => match text.as_str() {
+                "all" | "off" | "false" | "no" => false,
+                "narrow" | "narrowed" | "on" | "true" | "yes" => true,
+                other => {
+                    warn("today", other, "all");
+                    false
+                }
+            },
+        };
         FocusMode {
             name,
             notify,
             badge,
             chat,
+            narrows_today,
         }
     }
 }
@@ -376,6 +401,8 @@ pub fn due(
 pub struct FocusModeInfo {
     pub name: String,
     pub detail: String,
+    /// Whether a focus in this mode starts with Today narrowed.
+    pub narrows_today: bool,
 }
 
 /// Where focus stands, for the status line and the picker.
@@ -398,6 +425,7 @@ impl FocusStatus {
                 .map(|mode| FocusModeInfo {
                     name: mode.name.clone(),
                     detail: mode.describe(),
+                    narrows_today: mode.narrows_today,
                 })
                 .collect(),
             default_mode: config.default.clone(),
@@ -421,6 +449,11 @@ pub struct FocusHeld {
     pub last_release_ms: i64,
     /// The start of the session the above belongs to.
     pub session_started_at: i64,
+    /// The mail the focus that runs has announced, at once or with what it
+    /// held: with the mail that breaks the focus, what Today narrowed shows.
+    pub through_mail: HashSet<i64>,
+    /// The chat threads it has announced with what it held.
+    pub through_chat: HashSet<(String, String)>,
 }
 
 impl FocusHeld {
@@ -429,16 +462,35 @@ impl FocusHeld {
         if self.session_started_at != session.started_at {
             self.session_started_at = session.started_at;
             self.last_release_ms = now_ms;
+            self.forget_through();
         }
     }
 
-    /// Everything held, which is held no longer.
+    /// Everything held, which is held no longer and has got through.
     pub fn take(&mut self, now_ms: i64) -> (Vec<i64>, Vec<(String, String)>) {
         self.last_release_ms = now_ms;
-        (
+        let (mail, chat) = (
             std::mem::take(&mut self.mail),
             std::mem::take(&mut self.chat),
-        )
+        );
+        self.through_mail.extend(mail.iter().copied());
+        self.through_chat.extend(chat.iter().cloned());
+        (mail, chat)
+    }
+
+    /// Everything held, at the end of the focus: nothing gets through one
+    /// that does not run.
+    pub fn end(&mut self, now_ms: i64) -> (Vec<i64>, Vec<(String, String)>) {
+        let taken = self.take(now_ms);
+        self.session_started_at = 0;
+        self.forget_through();
+        taken
+    }
+
+    /// A new focus has let nothing through yet.
+    pub fn forget_through(&mut self) {
+        self.through_mail.clear();
+        self.through_chat.clear();
     }
 }
 
@@ -479,7 +531,7 @@ mod tests {
     fn modes_keep_the_order_of_the_file_and_the_first_is_the_default() {
         let config = parse(
             "modes:\n  quiet: { notify: off, badge: off, chat: mentions }\n  \
-             hourly: { notify: 1h, badge: on, chat: on }\n  bare:\n",
+             hourly: { notify: 1h, badge: on, chat: on, today: narrow }\n  bare:\n",
         );
         assert_eq!(config.default, "quiet");
         assert_eq!(
@@ -490,12 +542,14 @@ mod tests {
                     notify: FocusNotify::Off,
                     badge: FocusBadge::Off,
                     chat: FocusChat::Mentions,
+                    narrows_today: false,
                 },
                 FocusMode {
                     name: "hourly".into(),
                     notify: FocusNotify::Every(3600),
                     badge: FocusBadge::On,
                     chat: FocusChat::On,
+                    narrows_today: true,
                 },
                 // A mode that says nothing holds everything but the exceptions.
                 FocusMode {
@@ -503,6 +557,7 @@ mod tests {
                     notify: FocusNotify::Off,
                     badge: FocusBadge::Exceptions,
                     chat: FocusChat::Off,
+                    narrows_today: false,
                 },
             ]
         );
@@ -521,7 +576,7 @@ mod tests {
     fn what_cannot_be_given_is_named_and_falls_back_to_holding() {
         let config = parse(
             "workday_ends: late\ndefault: nowhere\nmodes:\n  off: {}\n  2h: {}\n  \
-             m: { notify: sometimes, badge: red, chat: loud }\n",
+             m: { notify: sometimes, badge: red, chat: loud, today: later }\n",
         );
         assert_eq!(config.workday_ends, None);
         assert_eq!(config.default, "m");
@@ -532,6 +587,7 @@ mod tests {
                 notify: FocusNotify::Off,
                 badge: FocusBadge::Exceptions,
                 chat: FocusChat::Off,
+                narrows_today: false,
             }]
         );
         for needle in [
@@ -539,6 +595,7 @@ mod tests {
             "'off' cannot name a mode",
             "'2h' cannot name a mode",
             "focus.modes.m.notify",
+            "focus.modes.m.today",
             "focus.modes.m.badge",
             "focus.modes.m.chat",
             "no mode 'nowhere'",

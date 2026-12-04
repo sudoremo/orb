@@ -1,6 +1,7 @@
 import { restoreScrolls, scrollsIn, type Scrolls } from "./scrollkeep";
 import { WaitingThread, chatAnswered, chatListMarkup, chatSectionActive, chatSelected, chatTodaySection, inChatView, roomAlone } from "./chat";
 import { todayMixed } from "./layout";
+import { throughHits } from "./focustoday";
 import { isConversationRow } from "./conversation";
 import { TimelineKind, placeTimeline, placedBetween, timelineAt, timelineKind, timelineTotal } from "./mixed";
 import { anySelected, clearTimelineSelection, clickOnTimeline } from "./mixedselect";
@@ -83,7 +84,7 @@ export function reloadPages(): void {
  * inboxes — is paged.
  */
 export function memoryRows(): SearchHit[] | null {
-  return state.filter?.hits ?? state.search?.hits ?? null;
+  return state.filter?.hits ?? throughHits() ?? state.search?.hits ?? null;
 }
 /** The message at a global row index, if its page is loaded. */
 export function rowAt(index: number): MessageHeader | undefined {
@@ -123,7 +124,7 @@ export async function ensureCursorRow(): Promise<MessageHeader | undefined> {
  * without mail.
  */
 export function pageSource(): { command: string; args: Record<string, unknown> } | null {
-  if (state.search || state.filter?.hits) return null;
+  if (state.search || state.filter?.hits || throughHits()) return null;
   if (state.inboxFolders) {
     return {
       command: "inbox_messages",
@@ -167,6 +168,8 @@ export async function sourceTotal(): Promise<number | null> {
 }
 /** How many rows Today's mail has as it is shown: messages, or threads. */
 export async function inboxTotal(): Promise<number> {
+  const through = throughHits();
+  if (through) return through.length;
   const inboxes = todayInboxes();
   if (!state.threads) return inboxes.reduce((n, f) => n + f.total_count, 0);
   return call<number>("inbox_thread_total", {

@@ -6,6 +6,7 @@
 import { call, setStatus } from "./bridge";
 import { untilText } from "./chat";
 import { bareSpan, muteEnds, spanLabel } from "./chatmute";
+import { focusNarrows, forgetNarrowing, narrowingApplied, rereadToday, setFocusNarrows } from "./focustoday";
 import { escape } from "./format";
 import { svgIcon } from "./icons";
 import { state, type FocusStatus } from "./state";
@@ -60,21 +61,37 @@ export function renderFocusBanner(): void {
     `<button type="button" class="fb-main" data-focus-change title="Change or end the focus">` +
     `${svgIcon("focus")}<b>Focus</b><span class="fb-span">${escape(session.mode)} ${escape(focusSpan(status))}</span>` +
     (detail ? `<span class="fb-detail">${escape(detail)}</span>` : "") +
-    `</button><button type="button" class="fb-end" data-focus-end>End</button>`;
+    `</button><button type="button" class="fb-narrow" data-focus-narrow aria-pressed="${focusNarrows()}"` +
+    ` title="Today shows only what the focus lets through, the tasks being worked on, and no reading list">` +
+    `${focusNarrows() ? "Today narrowed" : "Narrow Today"}</button>` +
+    `<button type="button" class="fb-end" data-focus-end>End</button>`;
   if (banner.innerHTML !== html) banner.innerHTML = html;
 }
 
+// The keyboard stays where it is: the band is clicked in passing.
+document.getElementById("focus-banner")?.addEventListener("mousedown", (e) => e.preventDefault());
 document.getElementById("focus-banner")?.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
-  if (target.closest("[data-focus-end]")) void focusMode(["off"]).catch(() => {});
+  if (target.closest("[data-focus-narrow]")) void setFocusNarrows().catch(() => {});
+  else if (target.closest("[data-focus-end]")) void focusMode(["off"]).catch(() => {});
   else if (target.closest("[data-focus-change]")) void focusMode([]).catch(() => {});
+});
+
+// Switched in another window: this one shows the same.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "orb.focusNarrowsToday") return;
+  renderFocusBanner();
+  void rereadToday().catch(() => {});
 });
 
 let endTimer: number | undefined;
 /** Ask again where focus stands, redraw, and look again when it ends. */
 export async function refreshFocus(): Promise<void> {
   state.focusMode = (await call<FocusStatus | null>("focus_status").catch(() => null)) ?? null;
+  if (!state.focusMode?.session) forgetNarrowing();
   renderFocusBanner();
+  // Narrowed, Today shows what the focus has let through by now.
+  if (focusNarrows() || narrowingApplied()) await rereadToday();
   window.clearTimeout(endTimer);
   const ends = state.focusMode?.session?.ends_at;
   if (ends == null) return;
@@ -156,6 +173,8 @@ export async function focusMode(args: string[]): Promise<void> {
     );
     return;
   }
+  // A focus that begins starts as its mode says, whatever was switched for the last.
+  if (!status.session) forgetNarrowing();
   await call("focus_start", { mode, ends });
   await refreshFocus();
   setStatus(`Focus (${mode}) ${focusSpan(state.focusMode)}`);

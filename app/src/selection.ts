@@ -1,5 +1,6 @@
 import { setStatus } from "./bridge";
 import { state } from "./state";
+import { throughHits } from "./focustoday";
 import { describeCount } from "./sync";
 
 /** Whether a row is selected, whether one by one or as part of the whole folder. */
@@ -37,7 +38,7 @@ export function selectRange(to: number): void {
 export function reportSelection(): void {
   const n = selectionSize();
   // A threaded list's rows are conversations, each standing for its messages.
-  const threaded = state.threads && !state.search && !state.filter?.hits;
+  const threaded = state.threads && !state.search && !state.filter?.hits && !throughHits();
   const what = threaded ? `${n} conversation${n === 1 ? "" : "s"}` : describeCount(n);
   setStatus(n === 0 ? "selection cleared" : `${what} selected`);
 }

@@ -420,6 +420,7 @@ focus:
       notify: 30m           # announce what was held every 30 minutes
       badge: off            # nothing on the Dock
       chat: mentions        # a thread that names you is announced at once
+      # today: narrow       # start with Today narrowed to what gets through
 
 # Where Ctrl-h/j/k/l go once Orb has nothing to move to that way: run with
 # left, right, up or down. A path, not a shell line; ~ is expanded.
@@ -1092,6 +1093,7 @@ there.
 | `gr` / `gn` | Open a chat room by name / start a chat with people picked | `chat-open-room`, `chat-new-message` |
 | `zq` / `zQ` | Mute the chat room under the cursor for a while / list the muted rooms | `chat-mute-room`, `chat-muted-rooms` |
 | `zf` | Start a [focus](#focus), change the one that runs, or end it | `focus-mode` |
+| `zn` | While a focus runs: [narrow Today](#today-narrowed) to what it lets through, or show all of it | `focus-narrow` |
 | `⌘+` / `⌘-` / `⌘0` | Larger / smaller text, and back | `zoom-in`, `zoom-out`, `zoom-reset` |
 
 `q` never quits; `⌘Q` and `quit` do.
@@ -1961,8 +1963,10 @@ What a focus holds back is its mode's to say (`focus.modes`, see
 | `notify` | `off`, `on`, or an interval such as `30m` | New mail is held until the focus ends, announced as always, or held and announced together every interval |
 | `badge` | `off`, `exceptions`, `on` | The Dock shows nothing, only a count of what breaks the focus, or what it always shows |
 | `chat` | `off`, `mentions`, `on` | Chat threads are held, announced only when they name you, or announced as always |
+| `today` | `all`, `narrow` | A focus in this mode starts with Today whole, or [narrowed](#today-narrowed) |
 
-A key left out holds: `notify: off`, `badge: exceptions`, `chat: off`. A
+A key left out holds: `notify: off`, `badge: exceptions`, `chat: off`; Today
+stays whole (`today: all`). A
 focus starts in the first mode, or the one `focus.default` names; the picker
 opens on it, and `focus-mode batched 1h` names one.
 
@@ -1983,6 +1987,32 @@ round, as it would have been: per account, and without the mail read and the
 threads answered meanwhile. What was held when Orb quit is not announced
 after the next launch. A focus outlives a restart. Chat rooms keep their own
 [mutes](#muting-a-room).
+
+#### Today narrowed
+
+While a focus runs, Today can show only what the focus lets through. The
+switch on the band turns that on and off, as does `zn` (`focus-narrow`, or
+`focus-narrow on` and `off`); the focus runs on either way. A mode with
+`today: narrow` starts its focus narrowed. What was switched holds for the
+focus that runs, also when its mode or its end is changed, and the next focus
+starts as its mode says. Narrowed, Today shows:
+
+- **Mail**: what a highlight rule with `breaks_focus` matches, and the mail
+  the focus has announced. In a mode with an interval the mail of the last
+  half hour, say, appears when it is announced; in a mode that holds mail to
+  the end there is nothing but the exceptions. The mail is listed message by
+  message, not as conversations.
+- **Tasks**: those being worked on. While none is, every task of Today stays,
+  so that one can be picked.
+- **Chat**: the threads the mode announces at once — rooms and people with
+  `breaks_focus`, and with `chat: mentions` a thread that names you — and
+  those the focus has announced with what it held.
+- **Reading**: put away, unless it is all Today shows.
+
+A filter typed in Today narrows further, within that. Folders, the task
+views and Waiting are as they always are. What the focus has announced is
+kept by the running app: after a restart, narrowed mail is the exceptions
+again until the next interval comes round.
 
 ## Tasks
 

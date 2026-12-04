@@ -8,6 +8,7 @@
 
 import { todayChat } from "./chat";
 import { todayMixed } from "./layout";
+import { focusNarrows } from "./focustoday";
 import { timelineKind, timelineTotal } from "./mixed";
 import { todayReading } from "./reading";
 import { hasMailHalf } from "./sidebar";
@@ -46,6 +47,8 @@ function switchedOn(section: TodaySection): boolean {
 export function shows(section: TodaySection): boolean {
   if (!hasMailHalf()) return section === "tasks";
   if (state.tasks.view !== "today") return section === "mail" || section === "tasks";
+  // A focus that narrows Today keeps the reading list for later, unless it is all Today has.
+  if (section === "reading" && focusNarrows() && ORDER.some((s) => s !== "reading" && switchedOn(s))) return false;
   return switchedOn(section);
 }
 

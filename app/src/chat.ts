@@ -18,6 +18,7 @@ import { drawEmoji, emojiMatching, withEmoji } from "./emoji";
 import { readSetting, removeSetting, writeSetting } from "./splitters";
 import { el, state } from "./state";
 import { todayMixed } from "./layout";
+import { throughChat, throughChatAsKnown } from "./focustoday";
 import { keepsKind, todayNarrowing } from "./kinds";
 
 // Types only: `commands.ts` spreads `CHAT_COMMANDS` as it loads, so a value
@@ -329,6 +330,7 @@ export async function loadWaiting(): Promise<void> {
     return;
   }
   rows = narrowed(rows);
+  if (!rid) rows = await throughChat(rows);
   const current = cursorThread();
   if (rid) answered = null;
   else rows = withAnswered(rows, current);
@@ -438,7 +440,7 @@ export function leaveChat(): void {
   saveDraft();
   state.chat.view = null;
   state.chat.room = null;
-  state.chat.rows = state.chat.waiting;
+  state.chat.rows = throughChatAsKnown(state.chat.waiting);
   answered = null;
   state.chat.conversation = null;
   state.chat.composing = false;

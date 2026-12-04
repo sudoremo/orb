@@ -602,6 +602,14 @@ const MAIL_COMMANDS: Record<string, Command> = {
   console: () => call("open_console"),
   /** Start a focus, change the one that runs, or end it with `off`. */
   "focus-mode": async (args) => (await import("./focusmode")).focusMode(args),
+  "focus-narrow": async (args) => {
+    const choice = args[0];
+    if (choice !== undefined && choice !== "on" && choice !== "off") {
+      setStatus("focus-narrow: on or off");
+      return;
+    }
+    await (await import("./focustoday")).setFocusNarrows(choice === undefined ? undefined : choice === "on");
+  },
   /** Show the message on screen as HTML, plain text or its source. */
   view: (args) => {
     const mode = args[0];

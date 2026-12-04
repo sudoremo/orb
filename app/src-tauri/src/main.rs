@@ -199,7 +199,7 @@ fn after_sync(app: &AppHandle, orb: &Handle, new_mail: &[orb_core::ffi::NewMailI
     let _ = app.emit(ACCOUNT_STATUS_EVENT, ());
 }
 
-/// A focus began, changed or ended; the status line re-reads it.
+/// A focus began, changed, let go of what it held or ended; the windows re-read it.
 const FOCUS_CHANGED_EVENT: &str = "focus-changed";
 
 /// How often the focus is asked whether its time or its interval is up.
@@ -208,14 +208,15 @@ const FOCUS_CHANGED_EVENT: &str = "focus-changed";
 const FOCUS_TICK: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Announce what a focus held back, as it would have been announced, and
-/// when the focus is over put the badge back and say so.
+/// when the focus is over put the badge back. Say so either way: Today
+/// narrowed shows what was let go of.
 fn release_focus(app: &AppHandle, orb: &Handle, release: &orb_core::ffi::FocusRelease) {
     notifications::notify_new_mail(&release.mail);
     notifications::notify_chat(&release.chat);
     if release.ended {
         update_badge(app, orb);
-        let _ = app.emit(FOCUS_CHANGED_EVENT, ());
     }
+    let _ = app.emit(FOCUS_CHANGED_EVENT, ());
 }
 
 /// Follow the focus for as long as the app runs.
@@ -268,6 +269,31 @@ async fn focus_stop(app: AppHandle, orb: State<'_, Handle>) -> Result<(), OrbErr
     let release = offload("focus_stop", move || orb.focus_stop()).await?;
     tauri::async_runtime::spawn_blocking(move || release_focus(&app, &after, &release));
     Ok(())
+}
+
+/// The mail of `folders` the focus that runs has let through, for Today
+/// narrowed; `None` when no focus runs.
+#[tauri::command]
+async fn focus_through_mail(
+    orb: State<'_, Handle>,
+    folders: Vec<(String, String)>,
+    sort: Option<MessageSortOrder>,
+) -> Result<Option<Vec<SearchResult>>, OrbError> {
+    let orb = orb.inner().clone();
+    offload("focus_through_mail", move || {
+        orb.focus_through_mail(folders, sort)
+    })
+    .await
+}
+
+/// The waiting chat threads the focus that runs has let through, by room
+/// and thread; `None` when no focus runs.
+#[tauri::command]
+async fn focus_through_chat(
+    orb: State<'_, Handle>,
+) -> Result<Option<Vec<(String, String)>>, OrbError> {
+    let orb = orb.inner().clone();
+    offload("focus_through_chat", move || orb.focus_through_chat()).await
 }
 
 /// What a sync command's answer says arrived, or nothing when it failed.
@@ -4907,6 +4933,8 @@ fn main() {
             focus_status,
             focus_start,
             focus_stop,
+            focus_through_mail,
+            focus_through_chat,
             pending_password_prompts,
             answer_password,
             ui_settings,

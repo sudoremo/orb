@@ -168,6 +168,12 @@ export const COMMAND_GROUPS: Record<string, Record<string, CommandDoc>> = {
       does: "Find any command by a few letters of its title and run it; the box also goes to places, tags (#), people (@) and mail and tasks (/)",
     },
     "command-mode": { title: "Command Line", keywords: ":", does: "Open the command line" },
+    "focus-narrow": {
+      title: "Narrow Today to the Focus",
+      keywords: "focus today filter working on urgent exceptions reading news",
+      args: "[on|off]",
+      does: "While a focus runs, show in Today only what it lets through and the tasks being worked on, or everything again",
+    },
     "focus-mode": {
       title: "Focus…",
       keywords: "quiet silence do not disturb dnd distraction notifications",

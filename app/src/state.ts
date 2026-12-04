@@ -46,7 +46,7 @@ export interface TaskExportStatus {
 export interface FocusStatus {
   /** Times in ms; `ends_at` is null for a focus the user ends. */
   session: { mode: string; started_at: number; ends_at: number | null } | null;
-  modes: { name: string; detail: string }[];
+  modes: { name: string; detail: string; narrows_today: boolean }[];
   default_mode: string;
   /** `17:30`, what `workday` stands for as a span. */
   workday_ends: string | null;
@@ -255,6 +255,8 @@ export const state = {
   focus: "folders" as Pane,
   /** The focus mode's standing (`focusmode.ts`), which is not the pane with the keyboard. */
   focusMode: null as FocusStatus | null,
+  /** Today's mail narrowed to what the focus let through (`focustoday.ts`); `null` when it is not. */
+  focusThrough: null as SearchHit[] | null,
   /**
    * The list fills the window, and the folders and the reader are drawers
    * over it: the folders while they have the keyboard, the reader once it

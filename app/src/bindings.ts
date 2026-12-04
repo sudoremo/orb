@@ -166,6 +166,8 @@ export const DEFAULT_BINDINGS: Record<string, string> = {
   zQ: "chat-muted-rooms",
   // A while without notifications: how long, and in which mode.
   zf: "focus-mode",
+  // Today narrowed to what the focus lets through, or whole again.
+  zn: "focus-narrow",
   // The focused pane over the whole window, as tmux zooms one: `zm`.
   zm: "toggle-maximize",
   // The folders put away, the other panes taking their width.

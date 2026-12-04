@@ -170,6 +170,24 @@ impl Store {
         Ok(breakers)
     }
 
+    /// Which of `items`, messages of one folder, match a highlight rule with
+    /// `breaks_focus`.
+    pub fn focus_breakers_among(
+        &self,
+        account: &str,
+        folder: &str,
+        items: &[MessageListItem],
+    ) -> Result<HashSet<i64>> {
+        let set = self.config().highlights.breaking_focus();
+        if set.is_empty() {
+            return Ok(HashSet::new());
+        }
+        Ok(self
+            .rules_matching(&set, account, folder, items)?
+            .into_keys()
+            .collect())
+    }
+
     /// The unread mail in the inboxes that matches a rule with
     /// `breaks_focus`: what the Dock badge counts during a focus that shows
     /// the exceptions only.

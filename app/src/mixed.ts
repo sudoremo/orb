@@ -17,6 +17,7 @@ import { goToPosition } from "./actions";
 import { call } from "./bridge";
 import { SearchHit } from "./model";
 import { todayMixed } from "./layout";
+import { throughHits } from "./focustoday";
 import { rowAt } from "./list";
 import { state } from "./state";
 import { loadedIndexOf } from "./targets";
@@ -94,7 +95,7 @@ export async function placeTimeline(): Promise<void> {
   const newest = newestFirst();
   let ranks: number[];
   // The filter's hits are in memory, so they are counted here.
-  const hits = state.filter?.hits ?? null;
+  const hits = state.filter?.hits ?? throughHits();
   if (mailShown() === 0 || items.length === 0) {
     ranks = items.map(() => 0);
   } else if (hits) {

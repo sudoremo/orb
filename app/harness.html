@@ -342,8 +342,9 @@
       const focusStatus = () => ({
         session: FOCUS.session && (FOCUS.session.ends_at === null || FOCUS.session.ends_at > Date.now()) ? FOCUS.session : null,
         modes: [
-          { name: "deep", detail: "mail held · badge for exceptions · chat held" },
-          { name: "batched", detail: "mail every 30m · badge off · chat for mentions" },
+          { name: "deep", detail: "mail held · badge for exceptions · chat held", narrows_today: false },
+          // `?narrow=1`: a mode whose focus starts with Today narrowed.
+          { name: "batched", detail: "mail every 30m · badge off · chat for mentions", narrows_today: new URLSearchParams(location.search).has("narrow") },
         ],
         default_mode: "deep",
         workday_ends: new URLSearchParams(location.search).get("workday"),
@@ -1071,6 +1072,18 @@
             case "focus_stop":
               FOCUS.session = null;
               return null;
+            // What the focus let through: the messages and threads the mock
+            // names (`focusThrough`, `focusThroughChat`), one of each unless told.
+            case "focus_through_mail": {
+              if (!focusStatus().session) return null;
+              const ids = mock.focusThrough ?? [1];
+              const all = await window.__TAURI_INTERNALS__.invoke("inbox_messages", { folders: args.folders, offset: 0, limit: 1000, sort: args.sort });
+              return all
+                .filter((m) => ids.includes(m.id))
+                .map((message) => ({ message, account_name: message.account_name, folder_name: message.folder_name }));
+            }
+            case "focus_through_chat":
+              return focusStatus().session ? (mock.focusThroughChat ?? [["r-dev", "t-rel"]]) : null;
 
             // Every style option, over a few rules, so the rendering of each
             // can be looked at: the first rows of the folder show them all.

@@ -20,6 +20,7 @@ import { removeSetting, readSetting, writeSetting } from "./splitters";
 import { renderSteady } from "./statusline";
 import { renderToolbar } from "./toolbar";
 import { applyFilter, clearFilter, dropFilter, filterTasks, setFilter } from "./filter";
+import { loadThroughMail, throughHits, throughTasks } from "./focustoday";
 import { hasMailHalf, inTaskView, messageTags, renderFolders, selectableFolders, tagFilter, taskEntryIndex, taskSectionActive } from "./sidebar";
 import { DAY_WATCH_MS, FETCH_DEBOUNCE, ITEM, WINDOW, el, state, todayHasMail } from "./state";
 import { openItemWindow, reloadItemTask } from "./itemwindow";
@@ -128,7 +129,7 @@ export async function reloadTasks(): Promise<void> {
     else state.tasks.provisional = null;
   }
 
-  const ordered = view === "today" ? todayOrder(rows) : rows;
+  const ordered = view === "today" ? todayOrder(throughTasks(rows)) : rows;
   replaceTaskRows(groupedByTag(view) ? groupByTag(ordered, state.tasks.tags) : ordered);
   state.tasks.exhausted = !paged || short;
   state.tasks.cursor = clamp(state.tasks.cursor, state.tasks.rows.length - 1);
@@ -410,7 +411,9 @@ export async function loadInboxes(): Promise<void> {
   state.inboxFolders = todayInboxes();
   // Today has a switch of its own; a folder reads its config again when it is
   // next opened.
-  state.threads = todayThreads();
+  await loadThroughMail(todayMixed());
+  // Narrowed, the mail is the messages that got through, each on its own.
+  state.threads = todayThreads() && !throughHits();
   state.threadsFolder = "";
   state.total = await inboxTotal();
   state.messageCursor = Math.min(state.messageCursor, Math.max(0, state.total - 1));

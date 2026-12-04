@@ -22,6 +22,7 @@ import { call } from "./bridge";
 import { chatViewKey, filterChat, followChatCursor, inChatView, loadWaiting, todayChat } from "./chat";
 import { currentFolder, loadMessages, previewCursor } from "./actions";
 import { keepsKind, splitKinds } from "./kinds";
+import { throughMail } from "./focustoday";
 import { todayMixed } from "./layout";
 import { placeTimeline, timelineAt } from "./mixed";
 import { svgIcon } from "./icons";
@@ -184,6 +185,7 @@ export async function applyFilter(): Promise<void> {
       if (folders) {
         const sort = todayMixed() ? sortOrder({ key: "date", dir: state.sort.dir }) : sortOrder();
         hits = await call<SearchHit[]>("filter_messages", { query: rest, folders, sort }).catch(() => [] as SearchHit[]);
+        if (today) hits = throughMail(hits);
       }
     }
     const total = hits ? hits.length : await inboxTotal();

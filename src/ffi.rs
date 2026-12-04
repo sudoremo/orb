@@ -26,7 +26,7 @@ use crate::undo::{Place, Step as UndoAction};
 use crate::{Error as OrbCoreError, FolderDisplay, MessageListItem, SyncStage as RustSyncStage};
 use chrono::Utc;
 pub use futures::future::BoxFuture;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use thiserror::Error;
 use tokio::runtime::Runtime;
@@ -5697,6 +5697,7 @@ impl OrbHandle {
         held.session_started_at = session.started_at;
         if !running {
             held.last_release_ms = now_ms;
+            held.forget_through();
         }
         drop(held);
         crate::logger::info(&format!(
@@ -5713,11 +5714,7 @@ impl OrbHandle {
     pub fn focus_stop(&self) -> Result<FocusRelease, OrbError> {
         self.store.writer()?.clear_focus_session(None)?;
         let now_ms = Utc::now().timestamp_millis();
-        let (mail, chat) = {
-            let mut held = self.focus_held();
-            held.session_started_at = 0;
-            held.take(now_ms)
-        };
+        let (mail, chat) = self.focus_held().end(now_ms);
         crate::logger::info("focus: ended");
         Ok(self.focus_release(&mail, &chat, true))
     }
@@ -5737,8 +5734,7 @@ impl OrbHandle {
             if held.session_started_at == 0 {
                 return Ok(None);
             }
-            held.session_started_at = 0;
-            let (mail, chat) = held.take(now_ms);
+            let (mail, chat) = held.end(now_ms);
             drop(held);
             return Ok(Some(self.focus_release(&mail, &chat, true)));
         };
@@ -5755,10 +5751,11 @@ impl OrbHandle {
             return Ok(None);
         }
         let ended = due == FocusDue::End;
-        if ended {
-            held.session_started_at = 0;
-        }
-        let (mail, chat) = held.take(now_ms);
+        let (mail, chat) = if ended {
+            held.end(now_ms)
+        } else {
+            held.take(now_ms)
+        };
         drop(held);
         if ended {
             self.store
@@ -5815,10 +5812,13 @@ impl OrbHandle {
                 return items;
             }
         };
+        let ids: Vec<i64> = items.iter().map(|item| item.id).collect();
         if mode.notify == crate::focus::FocusNotify::On || items.is_empty() {
+            let mut held = self.focus_held();
+            held.follow(&session, now_ms);
+            held.through_mail.extend(ids);
             return items;
         }
-        let ids: Vec<i64> = items.iter().map(|item| item.id).collect();
         let breakers = match self.store.focus_breakers(&ids) {
             Ok(breakers) => breakers,
             // Announcing too much is the lesser failure than announcing nothing.
@@ -5870,6 +5870,105 @@ impl OrbHandle {
                 .extend(kept.into_iter().map(|thread| (thread.rid, thread.thread)));
         }
         admitted
+    }
+
+    /// The mail of `folders` the focus that runs has let through, for Today
+    /// narrowed: what a highlight rule with `breaks_focus` matches, and what
+    /// the focus has announced, at once or with what it held. `None` when no
+    /// focus runs.
+    pub fn focus_through_mail(
+        &self,
+        folders: Vec<(String, String)>,
+        sort: Option<MessageSortOrder>,
+    ) -> Result<Option<Vec<SearchResult>>, OrbError> {
+        /// Read in steps, so that an inbox of any size is never in memory whole.
+        const STEP: usize = 500;
+        let now_ms = Utc::now().timestamp_millis();
+        let Some((session, _)) = self.focus_running(now_ms)? else {
+            return Ok(None);
+        };
+        let announced = {
+            let mut held = self.focus_held();
+            held.follow(&session, now_ms);
+            held.through_mail.clone()
+        };
+        let sort = sort
+            .map(RustMessageSort::from)
+            .unwrap_or(RustMessageSort::DateNewest);
+        let mut through = Vec::new();
+        let mut offset = 0;
+        loop {
+            let step = self
+                .store
+                .get_merged_message_list(&folders, offset, STEP, sort)
+                .map_err(OrbError::from)?;
+            let mut by_folder: HashMap<&(String, String), Vec<MessageListItem>> = HashMap::new();
+            for (location, item) in &step {
+                by_folder.entry(location).or_default().push(item.clone());
+            }
+            let mut breakers = HashSet::new();
+            for ((account, folder), items) in by_folder {
+                breakers.extend(
+                    self.store
+                        .focus_breakers_among(account, folder, &items)
+                        .map_err(OrbError::from)?,
+                );
+            }
+            let read = step.len();
+            through.extend(
+                step.into_iter()
+                    .filter(|(_, item)| breakers.contains(&item.id) || announced.contains(&item.id))
+                    .map(|((account_name, folder_name), message)| SearchResultItem {
+                        message,
+                        account_name,
+                        folder_name,
+                    }),
+            );
+            if read < STEP {
+                break;
+            }
+            offset += STEP;
+        }
+        self.decorate_hits(through).map(Some)
+    }
+
+    /// Of `waiting`, the threads the focus that runs has let through: what
+    /// its mode announces at once, and what it has announced with what it
+    /// held. `None` when no focus runs.
+    fn focus_through_chat_of(
+        &self,
+        waiting: &[crate::chat::WaitingThread],
+    ) -> Result<Option<Vec<(String, String)>>, OrbError> {
+        let now_ms = Utc::now().timestamp_millis();
+        let Some((session, mode)) = self.focus_running(now_ms)? else {
+            return Ok(None);
+        };
+        let announced = {
+            let mut held = self.focus_held();
+            held.follow(&session, now_ms);
+            held.through_chat.clone()
+        };
+        Ok(Some(
+            waiting
+                .iter()
+                .filter(|w| {
+                    mode.admits_chat(w.mention, self.chat_breaks_focus(w))
+                        || announced.contains(&(w.rid.clone(), w.thread.clone()))
+                })
+                .map(|w| (w.rid.clone(), w.thread.clone()))
+                .collect(),
+        ))
+    }
+
+    /// The waiting chat threads the focus that runs has let through, by room
+    /// and thread, for Today narrowed. `None` when no focus runs.
+    pub fn focus_through_chat(&self) -> Result<Option<Vec<(String, String)>>, OrbError> {
+        let waiting = self
+            .chat()
+            .ok()
+            .and_then(|service| service.waiting().ok())
+            .unwrap_or_default();
+        self.focus_through_chat_of(&waiting)
     }
 
     /// The one count the Dock shows while a focus changes the badge: nothing
@@ -12067,6 +12166,75 @@ mod task_tests {
         assert!(orb.focus_tick().unwrap().is_none());
     }
 
+    fn through(orb: &OrbHandle) -> Option<Vec<String>> {
+        let folders = vec![("Work".to_string(), "INBOX".to_string())];
+        orb.focus_through_mail(folders, None).unwrap().map(|hits| {
+            let mut subjects: Vec<String> = hits
+                .into_iter()
+                .filter_map(|hit| hit.message.subject)
+                .collect();
+            subjects.sort();
+            subjects
+        })
+    }
+
+    /// Today narrowed shows the mail that breaks the focus, and the rest
+    /// once the focus has announced it; a new focus starts over.
+    #[test]
+    fn what_a_focus_lets_through_is_what_breaks_it_and_what_it_has_announced() {
+        let (_dir, orb, new_mail) = handle_for_focus();
+        assert_eq!(through(&orb), None);
+
+        // A rule's mail is through whenever it came; the rest is not.
+        orb.focus_start(Some("batched".to_string()), None).unwrap();
+        assert_eq!(through(&orb).unwrap(), ["Budget review"]);
+        orb.focus_admit_mail(new_mail.clone());
+        assert_eq!(through(&orb).unwrap(), ["Budget review"]);
+
+        // The interval comes round: what was held is announced, and through.
+        let started = orb.focus_status().unwrap().session.unwrap().started_at;
+        let release = orb
+            .focus_tick_at(started + 31 * 60 * 1000)
+            .unwrap()
+            .expect("a release");
+        assert!(!release.ended);
+        assert_eq!(through(&orb).unwrap(), ["Budget review", "Lunch?"]);
+
+        // Changed to another mode or end, the focus keeps what it let through.
+        orb.focus_start(Some("deep".to_string()), None).unwrap();
+        assert_eq!(through(&orb).unwrap(), ["Budget review", "Lunch?"]);
+
+        // Ended and started again, it has let nothing through yet.
+        orb.focus_stop().unwrap();
+        assert_eq!(through(&orb), None);
+        orb.focus_start(None, None).unwrap();
+        assert_eq!(through(&orb).unwrap(), ["Budget review"]);
+    }
+
+    /// A mode that announces mail as it arrives lets all of it through.
+    #[test]
+    fn a_mode_that_announces_mail_lets_it_through() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut config = task_config(&dir);
+        config.focus = serde_saphyr::from_str("modes:\n  loud: { notify: on, today: narrow }\n")
+            .expect("focus config");
+        let (orb, ids) = handle_with_mail_for(config);
+        let new_mail: Vec<NewMailItem> = orb
+            .store
+            .reader()
+            .unwrap()
+            .unread_messages_among(&ids[..1])
+            .unwrap()
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let status = orb.focus_start(None, None).unwrap();
+        assert!(status.modes[0].narrows_today);
+        assert_eq!(through(&orb).unwrap(), Vec::<String>::new());
+        assert_eq!(orb.focus_admit_mail(new_mail.clone()).len(), 1);
+        assert_eq!(through(&orb).unwrap().len(), 1);
+    }
+
     /// What was read while it was held is not announced afterwards.
     #[test]
     fn held_mail_that_was_read_meanwhile_is_not_released() {
@@ -12216,6 +12384,21 @@ mod task_tests {
             rooms(orb.focus_admit_chat(threads())),
             ["incidents", "anna", "design", "release"]
         );
+
+        // Today narrowed shows the threads announced at once, and the others
+        // once the interval has come round and they were announced too.
+        let through = || {
+            orb.focus_through_chat_of(&threads())
+                .unwrap()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(through(), 4);
+        let started = orb.focus_status().unwrap().session.unwrap().started_at;
+        orb.focus_tick_at(started + 31 * 60 * 1000).unwrap();
+        assert_eq!(through(), 8);
+        orb.focus_stop().unwrap();
+        assert_eq!(orb.focus_through_chat_of(&threads()).unwrap(), None);
     }
 
     /// A focus ended by another Orb on the database lets go here too.
