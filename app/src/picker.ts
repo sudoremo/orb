@@ -39,6 +39,18 @@ export interface PickerItem {
   boost?: number;
 }
 
+/**
+ * A choice made beside the row, such as the mode a span is for: a switch
+ * under the title, turned with `Tab`, and the rows are the choice's.
+ */
+export interface PickerChoices {
+  options: { value: string; label?: string; detail?: string }[];
+  /** The option the picker opens on. */
+  selected: string;
+  /** The rows for the choice made, in place of `PickerOptions.items`. */
+  items: (choice: string) => PickerItem[];
+}
+
 /** One list of a picker with several, chosen by what the field starts with. */
 export interface PickerMode {
   /** What the field starts with for this list: `>`; the empty one is the list for anything else. */
@@ -82,6 +94,8 @@ export interface PickerOptions {
   modes?: PickerMode[];
   /** What the field holds when it opens: `>` opens the palette on the commands. */
   initial?: string;
+  /** A switch above the field; see `openChoicePicker`. */
+  choices?: PickerChoices;
 }
 
 /** The value of the row `typed` offers, which no item has. */
@@ -102,6 +116,23 @@ export function openPicker(options: PickerOptions): Promise<string | null> {
 /** Open the picker for several rows; resolves with their values, or `null`. */
 export function openMultiPicker(options: PickerOptions): Promise<string[] | null> {
   return open({ ...options, multiple: true });
+}
+
+/**
+ * Open the picker with a switch above the field (`choices`); resolves with
+ * the row's value and the choice it was made under, or `null`.
+ */
+export function openChoicePicker(
+  options: Omit<PickerOptions, "items" | "choices"> & { choices: PickerChoices },
+): Promise<{ value: string; choice: string } | null> {
+  current?.finish(null);
+  return new Promise((resolve) => {
+    const picker = new Picker({ ...options, items: [], multiple: false }, (values) => {
+      current = null;
+      resolve(values?.[0] == null ? null : { value: values[0], choice: picker.choice });
+    });
+    current = picker;
+  });
 }
 
 function open(options: PickerOptions): Promise<string[] | null> {
@@ -133,6 +164,10 @@ class Picker {
   /** The rows chosen so far, with `multiple`. */
   private readonly chosen: PickerItem[] = [];
   private readonly chips: HTMLDivElement;
+  private readonly choices?: PickerChoices;
+  private readonly switcher: HTMLDivElement;
+  /** The option of `choices` in force. */
+  choice = "";
   private readonly onKeyDown: (e: KeyboardEvent) => void;
   private readonly restoreFocus: Element | null;
   private shown: Shown[] = [];
@@ -152,12 +187,14 @@ class Picker {
   constructor(options: PickerOptions, done: (values: string[] | null) => void) {
     this.multiple = options.multiple ?? false;
     this.typed = options.typed;
+    this.choices = options.choices;
+    this.choice = options.choices?.selected ?? "";
     this.modes = [
       {
         prefix: "",
         title: options.title,
         placeholder: options.placeholder,
-        items: () => options.items,
+        items: () => this.choices?.items(this.choice) ?? options.items,
         search: options.search,
         searchDelay: options.searchDelay,
       },
@@ -203,7 +240,11 @@ class Picker {
 
     this.chips = document.createElement("div");
     this.chips.className = "dp-chips";
-    panel.append(header, this.chips, this.input, this.list, this.note);
+    this.switcher = document.createElement("div");
+    this.switcher.className = "dp-choices";
+    // One option is no choice: the switch is for two or more.
+    this.switcher.hidden = (this.choices?.options.length ?? 0) < 2;
+    panel.append(header, this.switcher, this.chips, this.input, this.list, this.note);
     this.scrim.append(panel);
     document.body.append(this.scrim);
 
@@ -218,6 +259,11 @@ class Picker {
       if (this.multiple) this.add();
       else this.accept();
       this.input.focus();
+    });
+    this.switcher.addEventListener("mousedown", (e) => {
+      const option = (e.target as HTMLElement).closest<HTMLElement>("[data-choice]");
+      e.preventDefault();
+      if (option) this.choose(option.dataset.choice!);
     });
     this.chips.addEventListener("mousedown", (e) => {
       const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-chip]");
@@ -305,7 +351,39 @@ class Picker {
     this.render(query === "");
   }
 
+  /** Make `choice` the one in force; what is typed stays, and is matched against its rows. */
+  private choose(choice: string): void {
+    if (choice === this.choice) return;
+    this.choice = choice;
+    this.items = [];
+    this.filter();
+  }
+
+  /** The next option of the switch, or the one before, around the ends. */
+  private turn(delta: number): void {
+    const options = this.choices!.options;
+    const at = options.findIndex((o) => o.value === this.choice);
+    this.choose(options[(at + delta + options.length) % options.length]!.value);
+  }
+
+  private renderSwitch(): void {
+    if (this.switcher.hidden) return;
+    const options = this.choices!.options;
+    const detail = options.find((o) => o.value === this.choice)?.detail ?? "";
+    this.switcher.innerHTML =
+      `<span class="seg" role="radiogroup">` +
+      options
+        .map(
+          (o) =>
+            `<button type="button" role="radio" tabindex="-1" data-choice="${escape(o.value)}"` +
+            ` aria-checked="${o.value === this.choice}">${escape(o.label ?? o.value)}</button>`,
+        )
+        .join("") +
+      `</span><span class="dp-choice-detail">${escape(detail)}</span><kbd>Tab</kbd>`;
+  }
+
   private render(sections = false): void {
+    this.renderSwitch();
     this.chips.innerHTML = this.chosen
       .map(
         (item, i) =>
@@ -429,16 +507,21 @@ class Picker {
           this.filter();
         }
         return;
+      case "<tab>":
+      case "<s-tab>":
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.switcher.hidden) this.turn(key === "<tab>" ? 1 : -1);
+        else this.move(key === "<tab>" ? 1 : -1);
+        return;
       case "<down>":
       case "<c-n>":
-      case "<tab>":
         e.preventDefault();
         e.stopPropagation();
         this.move(1);
         return;
       case "<up>":
       case "<c-p>":
-      case "<s-tab>":
         e.preventDefault();
         e.stopPropagation();
         this.move(-1);

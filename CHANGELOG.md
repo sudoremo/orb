@@ -62,6 +62,8 @@ The first release.
 - A focus (`zf`) holds back the notifications and the Dock badge for a while,
   in modes the config defines; mail a highlight rule marks with
   `breaks_focus`, and chat rooms and people marked the same way, still get
-  through, and what was held is announced afterwards.
+  through, and what was held is announced afterwards. The picker asks for the
+  mode and the time at once, and a band under the title bar says that a focus
+  runs.
 - An iPhone app for the tasks that shares the IMAP folder, with widgets, a
   share extension and reminders as notifications.

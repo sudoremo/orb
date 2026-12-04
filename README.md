@@ -1943,9 +1943,13 @@ would announce. `zf` (`focus-mode`, Mailbox ▸ Focus…) asks for how long: 30
 minutes, 1 hour, 2 hours, until noon, until the end of the workday
 (`focus.workday_ends`), or until you end it. Noon and the workday's end are
 offered while they are still ahead. The picker also takes `45m`, `3h` or
-`16:30` typed. While a focus runs, the right end of the status line says
-until when; a click there, or `zf` again, changes it, and offers End focus
-first. From the command line: `focus-mode [mode] [span]`, with the spans
+`16:30` typed. A switch above the field says in which mode: `Tab` and
+`Shift-Tab` turn it, or a click, and the span picked starts the focus in that
+mode. While a focus runs, a band under the title bar says in which mode,
+until when and what is held. End on the band ends the focus; a click on the
+band, or `zf` again, opens the picker, with End focus first. Under another
+mode of the switch the first row changes the focus to that mode and keeps its
+end. From the command line: `focus-mode [mode] [span]`, with the spans
 `90m`, `2h`, `17:00`, `noon`, `workday`, `today` (until midnight) and
 `forever`, and `focus-mode off` (Mailbox ▸ End Focus).
 
@@ -1960,7 +1964,7 @@ What a focus holds back is its mode's to say (`focus.modes`, see
 
 A key left out holds: `notify: off`, `badge: exceptions`, `chat: off`. A
 focus starts in the first mode, or the one `focus.default` names; the picker
-lists the others, and `focus-mode batched 1h` names one.
+opens on it, and `focus-mode batched 1h` names one.
 
 Mail that matches a [highlight rule](#highlight-rules) with
 `breaks_focus: true` is announced at once in every mode. With

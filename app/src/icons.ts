@@ -23,6 +23,7 @@ const OUTLINE = {
   search: '<circle cx="11" cy="11" r="7"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>',
+  focus: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/>',
   task: '<rect x="3" y="3" width="18" height="18" rx="4"/>',
   tag: '<path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l8.59-8.59a1 1 0 0 0 0-1.41Z"/>',
