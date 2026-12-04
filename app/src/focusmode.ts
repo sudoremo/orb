@@ -5,7 +5,7 @@
  */
 import { call, setStatus } from "./bridge";
 import { untilText } from "./chat";
-import { muteEnds } from "./chatmute";
+import { bareSpan, muteEnds, spanLabel } from "./chatmute";
 import { escape } from "./format";
 import { svgIcon } from "./icons";
 import { state, type FocusStatus } from "./state";
@@ -23,7 +23,7 @@ const DURATIONS: [string, string][] = [
  * and `noon` and `workday`, the latter to `focus.workday_ends`.
  */
 export function focusEnds(spec: string, workdayEnds: string | null, now = new Date()): number | null | undefined {
-  const text = spec.trim().toLowerCase();
+  const text = bareSpan(spec);
   if (text === "noon") return muteEnds("12:00", now);
   if (text === "workday") return workdayEnds ? muteEnds(workdayEnds, now) : undefined;
   return muteEnds(text, now);
@@ -121,7 +121,7 @@ async function pick(status: FocusStatus, mode: string): Promise<{ mode: string; 
       },
     },
     typed: (text) =>
-      focusEnds(text, workday) === undefined ? `“${text}”: say 90m, 4h or 17:00` : `${text.includes(":") ? "Until" : "For"} ${text}`,
+      focusEnds(text, workday) === undefined ? `“${text}”: say 90m, 4h or 17:00` : spanLabel(text),
   });
   return picked && { mode: picked.choice, span: picked.value };
 }
@@ -150,7 +150,7 @@ export async function focusMode(args: string[]): Promise<void> {
   }
   if (ends === undefined) {
     setStatus(
-      spec.trim().toLowerCase() === "workday"
+      bareSpan(spec) === "workday"
         ? "focus.workday_ends is not set in config.yml"
         : `cannot tell how long “${spec}” is: say 1h, 90m, 17:00, noon, workday or forever`,
     );

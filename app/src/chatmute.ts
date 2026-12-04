@@ -15,13 +15,25 @@ const DURATIONS: [string, string][] = [
   ["forever", "Until I unmute"],
 ];
 
+/** A span without the `for` or `until` it may be said with, in lower case. */
+export function bareSpan(spec: string): string {
+  return spec.trim().toLowerCase().replace(/^(for|until)\s+/, "");
+}
+
+/** A typed span as a row says it: `Until 17:00`, `For 90m`. */
+export function spanLabel(spec: string): string {
+  const span = bareSpan(spec);
+  return `${/^\d+\s*(m|min|h|d)$/.test(span) ? "For" : "Until"} ${span}`;
+}
+
 /**
  * When a mute asked for by `spec` ends, in ms: `null` for one the user ends,
  * `undefined` for a spec that says nothing. `90m`, `4h` and `2d` count from
  * now, `today` runs to midnight, and `17:00` to the next time the clock says so.
+ * A leading `for` or `until` is taken as said: `until 17:00`.
  */
 export function muteEnds(spec: string, now = new Date()): number | null | undefined {
-  const text = spec.trim().toLowerCase();
+  const text = bareSpan(spec);
   if (text === "forever" || text === "indefinitely") return null;
   if (text === "today") {
     const midnight = new Date(now);
@@ -86,7 +98,7 @@ export async function muteRooms(args: string[]): Promise<void> {
         ...DURATIONS.map(([value, label]) => ({ value, label })),
       ],
       typed: (text) =>
-        muteEnds(text) === undefined ? `“${text}”: say 90m, 4h, 2d or 17:00` : `${text.includes(":") ? "Until" : "For"} ${text}`,
+        muteEnds(text) === undefined ? `“${text}”: say 90m, 4h, 2d or 17:00` : spanLabel(text),
     });
     if (!picked) return;
     spec = picked;

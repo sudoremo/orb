@@ -82,6 +82,19 @@ test("Tab turns the mode in the picker, what is typed stays, and a typed span is
   await expect(banner(page).locator(".fb-span")).toHaveText("batched until 16:30");
 });
 
+test("a span typed as the field words it, with for or until, is taken", async ({ page }) => {
+  await open(page, "2026-08-07T14:00:00");
+  await page.keyboard.press("z");
+  await page.keyboard.press("f");
+  await expect(picker(page)).toBeVisible();
+  await page.keyboard.type("until 16:30");
+  await expect(picker(page).locator("li")).toHaveText([/^Until 16:30$/]);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => callsTo(page, "focus_start")).toEqual([
+    { mode: "deep", ends: new Date("2026-08-07T16:30:00").getTime() },
+  ]);
+});
+
 test("a click on a mode chooses it, and the rows are picked under it", async ({ page }) => {
   await open(page, "2026-08-07T14:00:00");
   await page.keyboard.press("z");
@@ -184,7 +197,7 @@ test("a span is read as a mute's, and noon and workday as times of the day", asy
       const ends = focusEnds(spec, workday, now);
       return typeof ends === "number" ? new Date(ends).toString().slice(0, 21) : ends;
     };
-    return [at("90m"), at("workday"), at("noon"), at("forever"), at("workday", null), at("soon")];
+    return [at("90m"), at("workday"), at("noon"), at("forever"), at("workday", null), at("soon"), at("until 16:30"), at("For 2h"), at("until noon")];
   });
   expect(ends).toEqual([
     "Fri Aug 07 2026 15:30",
@@ -194,5 +207,9 @@ test("a span is read as a mute's, and noon and workday as times of the day", asy
     null,
     undefined,
     undefined,
+    // As the picker's field words them.
+    "Fri Aug 07 2026 16:30",
+    "Fri Aug 07 2026 16:00",
+    "Sat Aug 08 2026 12:00",
   ]);
 });
