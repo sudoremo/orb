@@ -32,7 +32,7 @@ import { accountFolders, applyPending, moveNow, nextMatch, offerUndo, openFolder
 import { refreshOutbox, retryOutbox, showOutbox } from "./outbox";
 import { showAccountStatus, showFeedStatus, showPanel, showPendingReview } from "./panels";
 import { toggleHelp } from "./help";
-import { actOnAttachment, availableViews, renderReader, selectReaderText, setView } from "./reader";
+import { actOnAttachment, availableViews, renderReader, saveAllAttachments, selectReaderText, setView } from "./reader";
 import { openAllInConversation, scrollConversation, shownConversation, toggleInConversation } from "./conversation";
 import { focusSearch, renderSearchBox } from "./search";
 import { clearFilter, openFilter } from "./filter";
@@ -60,6 +60,14 @@ export type Command = (args: string[], count: number) => void | Promise<void>;
  */
 /** The mail commands, and everything else that needs no tasks account. */
 /** `toggle-today-mail` and `toggle-today-tasks`: `on`, `off`, or the other one. */
+/** The 0-based attachment a command's first argument numbers from 1. */
+function attachmentIndex(args: string[]): number {
+  return Number(args[0] ?? 1) - 1;
+}
+/** The message an attachment command names, where the reader shows several. */
+function attachmentOwner(arg: string | undefined): number | undefined {
+  return arg === undefined ? undefined : Number(arg);
+}
 function toggleTodayKept(section: "mail" | "tasks", choice: string | undefined): void {
   if (choice !== undefined && choice !== "on" && choice !== "off") {
     setStatus(`toggle-today-${section}: on or off`);
@@ -841,10 +849,16 @@ const MAIL_COMMANDS: Record<string, Command> = {
   "prev-folder": (_a, n) => openFolderAt(state.openFolder - n),
   "next-match": (_a, n) => nextMatch(n),
   "prev-match": (_a, n) => nextMatch(-n),
-  /** Open attachment `n` (1-based, default the first) of the message on screen. */
-  "open-attachment": (args) => actOnAttachment(Number(args[0] ?? 1) - 1, "open"),
-  "save-attachment": (args) => actOnAttachment(Number(args[0] ?? 1) - 1, "save"),
-  "quick-look": (args) => actOnAttachment(Number(args[0] ?? 1) - 1, "look"),
+  /**
+   * Act on attachment `n` (1-based, default the first) of the message on
+   * screen — or, in a conversation, of the message whose id follows it.
+   */
+  "open-attachment": (args) => actOnAttachment(attachmentIndex(args), "open", attachmentOwner(args[1])),
+  "save-attachment": (args) => actOnAttachment(attachmentIndex(args), "save", attachmentOwner(args[1])),
+  "quick-look": (args) => actOnAttachment(attachmentIndex(args), "look", attachmentOwner(args[1])),
+  "reveal-attachment": (args) => actOnAttachment(attachmentIndex(args), "reveal", attachmentOwner(args[1])),
+  "copy-attachment": (args) => actOnAttachment(attachmentIndex(args), "copy", attachmentOwner(args[1])),
+  "save-all-attachments": (args) => saveAllAttachments(attachmentOwner(args[0])),
 
   // Immediate equivalents, bypassing staging.
   /**
@@ -2187,6 +2201,9 @@ const BACKGROUND = new Set([
   "open-attachment",
   "save-attachment",
   "quick-look",
+  "reveal-attachment",
+  "copy-attachment",
+  "save-all-attachments",
   "compose",
   "reply",
   "reply-all",

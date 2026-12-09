@@ -1191,6 +1191,34 @@ test("an attachment that is dangerous to open is marked, and the shell's answer 
   await expect.poll(opened).toEqual(["2", "1"]);
 });
 
+test("a right-click on an attachment offers what can be done with it", async ({ page }) => {
+  await page.goto("/harness.html");
+  await page.locator("#list .row.cursor").waitFor();
+  await settled(page);
+  await page.locator("#folders .sb-row", { hasText: "Archive" }).click();
+  await page.locator('#list .rows .row[data-msg="6"]').click();
+  const chips = page.locator("#reader .chip.att");
+  await expect(chips).toHaveCount(2);
+
+  await chips.last().locator(".att-name").click({ button: "right" });
+  await expect.poll(() => callsTo(page, "open_attachment_menu")).toEqual([{ index: 2, count: 2 }]);
+
+  // The menu's choices come back as commands, and act on the file clicked.
+  const choose = (command: string) =>
+    page.evaluate(
+      (command) =>
+        (window as unknown as { __emit: (event: string, payload: unknown) => void }).__emit("context-menu-command", command),
+      command,
+    );
+  await choose("reveal-attachment 2");
+  await expect.poll(() => callsTo(page, "reveal_attachment")).toEqual([{ id: 6, part: "2" }]);
+  await choose("copy-attachment 2");
+  await expect.poll(() => callsTo(page, "copy_attachment")).toEqual([{ id: 6, part: "2" }]);
+  await expect(page.locator("#status")).toContainText("copied report.pdf");
+  await choose("save-all-attachments");
+  await expect.poll(() => callsTo(page, "save_attachments")).toEqual([{ id: 6, parts: ["1", "2"] }]);
+});
+
 test("open-link on a task opens the address in its notes, and the notes link it", async ({ page }) => {
   await page.goto("/harness.html?tasks=1");
   await page.locator("#list [data-task]").first().waitFor();

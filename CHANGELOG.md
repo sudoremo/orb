@@ -35,6 +35,9 @@ The first release.
   senders, suspicious links and dangerous attachments are marked.
 - Staged deletes and moves, reviewed and applied as a batch, and one key that
   takes back the last action, whatever it was.
+- Attachments open, preview in Quick Look, save, or drag out; a right-click
+  on one also shows it in Finder, copies it as a file, or saves all of a
+  message's attachments into a folder.
 
 ### Tasks, reading list and chat
 

@@ -1279,7 +1279,8 @@ Type them after `:`, or bind them in `config.yml` (a key with Command is
 | `outbox` / `retry-outbox` | Show the [Outbox](#outbox) / send everything in it now |
 | `filter`, `filter --all` | Run the [filter rules](#filter-rules) on the selection or folder / on every folder a rule watches |
 | `highlights` | The [highlight rules](#highlight-rules) and how many messages of the folder each matches |
-| `open-attachment [n]`, `quick-look [n]`, `save-attachment [n]` | Open, preview or save attachment `n` (the first by default) |
+| `open-attachment [n]`, `quick-look [n]`, `save-attachment [n]`, `reveal-attachment [n]`, `copy-attachment [n]` | Open, preview, save, show in Finder or copy attachment `n` (the first by default) |
+| `save-all-attachments` | Save every attachment of the message into a folder you choose |
 | `create-folder <name>`, `rename-folder <name>`, `delete-folder`, `subscribe-folder`, `unsubscribe-folder` | See [Folders](#folders) |
 | `toggle-detail` | Open or close the reader |
 | `next-item`, `prev-item`, `scroll-down`, `scroll-up` | Move a row, or scroll half a page, in any list |
@@ -1833,9 +1834,14 @@ dialog of the system's. Every file Orb writes out is quarantined, as a
 browser's downloads are, so what is inside an archive is checked by
 Gatekeeper before it runs. The eye
 shows it in Quick Look, the arrow saves it where you choose, and a row can be
-dragged out onto the Finder or another application. `open-attachment`,
-`quick-look` and `save-attachment` do the same from the keyboard, by the
-attachment's number.
+dragged out onto the Finder or another application. A right-click on a file
+opens its menu: Open, Quick Look, Show in Finder, Save As…, Save All
+Attachments… — into a folder you choose, numbering a name that is taken
+rather than replacing the file — and Copy, which puts the file on the
+clipboard to paste into the Finder or another application. `open-attachment`,
+`quick-look`, `save-attachment`, `reveal-attachment`, `copy-attachment` and
+`save-all-attachments` do the same from the keyboard, by the attachment's
+number.
 
 Attachments are unpacked from the message's full source, which the backfill
 fetches for every message that has them, so they open offline; a message it

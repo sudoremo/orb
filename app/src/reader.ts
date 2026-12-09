@@ -439,6 +439,16 @@ export async function actOnAttachment(index: number, action: string, message?: n
     setStatus(saved ? `saved ${a.filename}` : "not saved");
     return;
   }
+  if (action === "reveal") {
+    await call("reveal_attachment", args);
+    setStatus(`showed ${a.filename} in Finder`);
+    return;
+  }
+  if (action === "copy") {
+    await call("copy_attachment", args);
+    setStatus(`copied ${a.filename}`);
+    return;
+  }
   // A dangerous file is asked about by the shell, in a native dialog.
   const opened = await call<{ path: string; revealed: boolean; declined: boolean }>("open_attachment", args);
   if (opened.declined) {
@@ -447,6 +457,32 @@ export async function actOnAttachment(index: number, action: string, message?: n
   }
   setStatus(opened.revealed ? `revealed ${a.filename} in Finder` : `opened ${a.filename}`);
 }
+/** Save every file a message lists into a folder the shell asks for. */
+export async function saveAllAttachments(message?: number): Promise<void> {
+  const id = message ?? state.detail?.id;
+  const list = id === undefined
+    ? null
+    : (conversationAttachments(id) ?? (state.attachments?.id === id ? state.attachments.list : null));
+  const files = list ? listedAttachments(list) : [];
+  if (id === undefined || files.length === 0) {
+    setStatus("no attachments");
+    return;
+  }
+  const saved = await call<{ folder: string; count: number } | null>("save_attachments", {
+    id,
+    parts: files.map((a) => a.part_id),
+  });
+  setStatus(saved ? `saved ${saved.count} ${saved.count === 1 ? "file" : "files"}` : "not saved");
+}
+/** A right-click on a file offers what can be done with it, in a native menu. */
+el.reader.addEventListener("contextmenu", (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>("[data-att]");
+  if (!row) return;
+  e.preventDefault();
+  const message = row.dataset.attMsg === undefined ? undefined : Number(row.dataset.attMsg);
+  const count = row.parentElement?.querySelectorAll(":scope > [data-att]").length ?? 1;
+  void call("open_attachment_menu", { index: Number(row.dataset.att) + 1, message, count });
+});
 el.reader.addEventListener("click", (e) => {
   const target = (e.target as HTMLElement).closest<HTMLElement>("[data-att-action]");
   if (!target) return;

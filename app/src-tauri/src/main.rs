@@ -1489,6 +1489,144 @@ async fn save_attachment(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Show an attachment in Finder, in the cache it is written out to.
+#[tauri::command]
+async fn reveal_attachment(
+    orb: State<'_, Handle>,
+    id: i64,
+    part: String,
+) -> Result<String, OrbError> {
+    let orb = orb.inner().clone();
+    let path = offload("reveal_attachment", move || orb.attachment_path(id, part)).await?;
+    // The path is one argument to `open`, never a shell string.
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| OrbError::ConfigError {
+            message: format!("could not reveal the attachment: {e}"),
+        })?;
+    Ok(path)
+}
+
+/// Put an attachment on the pasteboard as a file, for a paste into the Finder
+/// or another application.
+#[tauri::command]
+async fn copy_attachment(
+    app: AppHandle,
+    orb: State<'_, Handle>,
+    id: i64,
+    part: String,
+) -> Result<String, OrbError> {
+    let orb = orb.inner().clone();
+    let path = offload("copy_attachment", move || orb.attachment_path(id, part)).await?;
+    let (done, copied) = std::sync::mpsc::channel();
+    let file = path.clone();
+    // AppKit wants the pasteboard from the main thread.
+    app.run_on_main_thread(move || {
+        let _ = done.send(copy_file_to_pasteboard(&file));
+    })
+    .map_err(|e| OrbError::ConfigError {
+        message: format!("could not reach the pasteboard: {e}"),
+    })?;
+    let copied = tauri::async_runtime::spawn_blocking(move || copied.recv().unwrap_or(false))
+        .await
+        .unwrap_or(false);
+    if !copied {
+        return Err(OrbError::ConfigError {
+            message: "could not copy the attachment".to_string(),
+        });
+    }
+    Ok(path)
+}
+
+#[cfg(target_os = "macos")]
+fn copy_file_to_pasteboard(path: &str) -> bool {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardWriting};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    let objects: objc2::rc::Retained<NSArray<ProtocolObject<dyn NSPasteboardWriting>>> =
+        NSArray::from_retained_slice(&[ProtocolObject::from_retained(url)]);
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    pasteboard.writeObjects(&objects)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn copy_file_to_pasteboard(_path: &str) -> bool {
+    false
+}
+
+/// What saving all of a message's attachments came to.
+#[derive(serde::Serialize)]
+struct SavedAttachments {
+    folder: String,
+    count: usize,
+}
+
+/// Save the attachments `parts` of a message into a folder the user chooses,
+/// each under its own name, numbered where a file of that name is there
+/// already. `None` when the dialog was cancelled.
+#[tauri::command]
+async fn save_attachments(
+    app: AppHandle,
+    orb: State<'_, Handle>,
+    id: i64,
+    parts: Vec<String>,
+) -> Result<Option<SavedAttachments>, OrbError> {
+    let dialog = app.dialog().file().set_title("Save Attachments");
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|e| OrbError::ConfigError {
+            message: format!("the folder dialog failed: {e}"),
+        })?;
+    let Some(folder) = picked.and_then(|picked| picked.into_path().ok()) else {
+        return Ok(None);
+    };
+    let orb = orb.inner().clone();
+    let target = folder.clone();
+    let count = offload("save_attachments", move || {
+        for part in &parts {
+            // Written out to the cache first, which also makes its name one
+            // that is safe to use as a file name.
+            let cached = std::path::PathBuf::from(orb.attachment_path(id, part.clone())?);
+            let name = cached
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "attachment".to_string());
+            let path = free_path(&target, &name);
+            std::fs::copy(&cached, &path).map_err(|e| OrbError::ConfigError {
+                message: format!("could not write {}: {e}", path.display()),
+            })?;
+        }
+        Ok(parts.len())
+    })
+    .await?;
+    Ok(Some(SavedAttachments {
+        folder: folder.to_string_lossy().into_owned(),
+        count,
+    }))
+}
+
+/// `name` in `folder`, or the first of "name 2.ext", "name 3.ext", … that is
+/// not taken, the way the Finder numbers a copy.
+fn free_path(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let path = folder.join(name);
+    if !path.exists() {
+        return path;
+    }
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    (2..)
+        .map(|n| folder.join(format!("{stem} {n}{extension}")))
+        .find(|path| !path.exists())
+        .expect("an unbounded range finds a free name")
+}
+
 /// Forwards sync progress from the core to the webview as it happens.
 struct ProgressBridge {
     app: tauri::AppHandle,
@@ -4199,6 +4337,19 @@ const STEP_MENU: &[(&str, &str)] = &[
     ("remove-step", "Delete Step"),
 ];
 
+/// The context menu of an attachment: each id is completed with the
+/// attachment's number, and the message's id where the reader shows several.
+const ATTACHMENT_MENU: &[(&str, &str)] = &[
+    ("open-attachment", "Open"),
+    ("quick-look", "Quick Look"),
+    ("reveal-attachment", "Show in Finder"),
+    ("", "---"),
+    ("save-attachment", "Save As…"),
+    ("save-all-attachments", "Save All Attachments…"),
+    ("", "---"),
+    ("copy-attachment", "Copy"),
+];
+
 /// The context menu of a chat thread in Waiting.
 const CHAT_MENU: &[(&str, &str)] = &[
     ("chat-reply", "Reply"),
@@ -4327,6 +4478,60 @@ fn open_step_menu(
             hints: Default::default(),
         },
     )
+}
+
+/// Show the context menu of attachment `index` (1-based) of a message; see
+/// [`open_message_menu`] for how a choice comes back. `message` names the
+/// message where the reader shows a conversation; `count` is how many files
+/// it lists, so that Save All is only offered for more than one.
+#[tauri::command]
+fn open_attachment_menu(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    index: u32,
+    message: Option<i64>,
+    count: u32,
+) -> Result<(), OrbError> {
+    let (entries, disabled) = attachment_menu(index, message, count);
+    let entries: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|(id, label)| (id.as_str(), *label))
+        .collect();
+    popup_menu(
+        &app,
+        &window,
+        &entries,
+        &disabled,
+        &Default::default(),
+        &MenuKeys {
+            accelerators: Default::default(),
+            hints: Default::default(),
+        },
+    )
+}
+
+/// The entries of [`ATTACHMENT_MENU`] as commands for one attachment, and
+/// those of them that do not apply.
+fn attachment_menu(
+    index: u32,
+    message: Option<i64>,
+    count: u32,
+) -> (Vec<(String, &'static str)>, Vec<String>) {
+    let owner = message.map(|id| format!(" {id}")).unwrap_or_default();
+    let entries: Vec<(String, &str)> = ATTACHMENT_MENU
+        .iter()
+        .map(|(id, label)| match *id {
+            "" => (String::new(), *label),
+            "save-all-attachments" => (format!("{id}{owner}"), *label),
+            _ => (format!("{id} {index}{owner}"), *label),
+        })
+        .collect();
+    let disabled = entries
+        .iter()
+        .filter(|(id, _)| count < 2 && id.starts_with("save-all-attachments"))
+        .map(|(id, _)| id.clone())
+        .collect();
+    (entries, disabled)
 }
 
 /// The keys bound to a menu's commands, as the frontend found them: a key
@@ -5079,6 +5284,9 @@ fn main() {
             sender_check,
             quick_look_attachment,
             save_attachment,
+            save_attachments,
+            reveal_attachment,
+            copy_attachment,
             drag_icon,
             sync_folder,
             sync_all,
@@ -5094,6 +5302,7 @@ fn main() {
             open_message_menu,
             open_task_menu,
             open_step_menu,
+            open_attachment_menu,
             suggest_recurrence,
             list_tasks,
             clear_completed_from_today,
@@ -5192,6 +5401,61 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Saving next to a file of the same name numbers the copy as the Finder
+    /// does, before the extension, and never overwrites.
+    #[test]
+    fn a_taken_name_is_numbered_before_its_extension() {
+        let folder = std::env::temp_dir().join(format!("orb-free-path-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(free_path(&folder, "report.pdf"), folder.join("report.pdf"));
+        std::fs::write(folder.join("report.pdf"), b"").unwrap();
+        assert_eq!(
+            free_path(&folder, "report.pdf"),
+            folder.join("report 2.pdf")
+        );
+        std::fs::write(folder.join("report 2.pdf"), b"").unwrap();
+        assert_eq!(
+            free_path(&folder, "report.pdf"),
+            folder.join("report 3.pdf")
+        );
+        std::fs::write(folder.join("notes"), b"").unwrap();
+        assert_eq!(free_path(&folder, "notes"), folder.join("notes 2"));
+        std::fs::write(folder.join("archive.tar.gz"), b"").unwrap();
+        assert_eq!(
+            free_path(&folder, "archive.tar.gz"),
+            folder.join("archive.tar 2.gz")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Each entry of an attachment's menu is a command for that attachment,
+    /// of the message named where there are several; Save All is greyed out
+    /// for a message with one file.
+    #[test]
+    fn the_attachment_menu_names_its_attachment() {
+        let (entries, disabled) = attachment_menu(2, Some(7), 3);
+        let ids: Vec<&str> = entries.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "open-attachment 2 7",
+                "quick-look 2 7",
+                "reveal-attachment 2 7",
+                "",
+                "save-attachment 2 7",
+                "save-all-attachments 7",
+                "",
+                "copy-attachment 2 7",
+            ]
+        );
+        assert!(disabled.is_empty());
+
+        let (entries, disabled) = attachment_menu(1, None, 1);
+        assert_eq!(entries[0].0, "open-attachment 1");
+        assert_eq!(entries[5].0, "save-all-attachments");
+        assert_eq!(disabled, ["save-all-attachments"]);
+    }
 
     /// What macOS would run is revealed rather than opened: programs, scripts,
     /// installers, archives of them, and the link files that open whatever
